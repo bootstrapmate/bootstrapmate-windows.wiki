@@ -124,14 +124,16 @@ four of the following.
 & "C:\Program Files\BootstrapMate\managedbootstrapinstall.exe" --version
 ```
 
-**The log excerpt.** One file is written per run to
-`C:\ProgramData\ManagedBootstrap\logs\<yyyy-MM-dd-HHmmss>.log`. Attach the newest one, or at least
-the session header block that follows `=== BootstrapMate Session Started ===` — it records the
+**The log excerpt.** Each run writes a session directory,
+`C:\ProgramData\ManagedBootstrap\logs\<yyyy-MM-dd>\<HHmmss>\`, holding `bootstrap.log`,
+`events.jsonl` and `session.json`. Attach the newest directory, or at least `bootstrap.log`'s
+session header block that follows `=== BootstrapMate Session Started ===` — it records the
 version, process ID, user, both architectures and the full command line — plus every line around
-the failure. Files older than 30 days are pruned, so collect promptly.
+the failure. Day directories older than 30 days are pruned and only the newest 100 sessions are
+kept, so collect promptly.
 
 ```powershell
-Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 ```
 
 If the failure was in a `.pkg` or `.nupkg` install, re-run with `--verbose`. Some installer output

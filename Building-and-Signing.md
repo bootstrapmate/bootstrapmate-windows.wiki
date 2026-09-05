@@ -230,7 +230,8 @@ Worked example. A CLI publish that compiles at 06:05 on 3 September 2026 produce
 ```
 
 That is what `managedbootstrapinstall.exe --version` prints, what appears on the `Version:` line of
-the session log, and what is written to `LastRunVersion` after a successful run.
+the session log, and what is written to `LastRunVersion` after a run in which every package
+installed.
 
 `build.ps1` computes the same format independently for naming artifacts, and also tries to rewrite
 a `private static readonly string Version = "…";` literal in `Program.cs`. That literal no longer

@@ -242,12 +242,13 @@ ticked installs packages for real.
 
 **A zero exit does not mean every item installed.** Each item is installed inside a
 try/catch and a failure is logged, the cached file kept for inspection, and the loop
-continues to the next item. A run in which every single package failed still returns `0` and
-still writes `LastRunVersion`. Do not build a detection rule or a monitoring check on the
-exit code alone.
+continues to the next item. A run in which every single package failed still returns `0`. Do
+not build a detection rule or a monitoring check on the exit code alone.
 
-To judge a run, count `Failed to install package ` lines in the log, check that
-`C:\ProgramData\ManagedBootstrap\cache` is empty, and read `Stage` under
+Such a run does report its failures everywhere else: the phase `Stage` becomes `Failed` with
+the failed names in `LastError`, `LastRunVersion` is not written, and the run summary POST
+carries `success: false`. To judge a run, count `Failed to install package ` lines in the log,
+check that `C:\ProgramData\ManagedBootstrap\cache` is empty, and read `Stage` under
 `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant` and `...\Userland`. See
 [Logging and Reporting](Logging-and-Reporting).
 

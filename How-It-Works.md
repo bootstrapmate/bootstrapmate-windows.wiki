@@ -120,25 +120,29 @@ A failed item does not abort the run. The exception is caught, logged as
 Each phase writes its own key under `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\`, in both the
 64-bit and 32-bit registry views, carrying `Stage`, `StartTime`, `CompletionTime`, `ExitCode`,
 `Phase`, `Architecture`, `BootstrapUrl`, `LastError` and `RunId`. The same information is
-mirrored to `C:\ProgramData\ManagedBootstrap\status.json`. A run that completes without an
-unhandled exception writes `LastRunVersion` to `HKLM\SOFTWARE\Cimian\BootstrapMate`.
+mirrored to `C:\ProgramData\ManagedBootstrap\status.json`. A phase in which any package failed
+is marked `Failed`, with `ExitCode` 1 and the failed names in `LastError`. `LastRunVersion` is
+written to `HKLM\SOFTWARE\Cimian\BootstrapMate` only when the whole run was clean, so that a
+detection rule reading it keeps the deployment retrying after a failure.
 
 If `ReportingUrl` is configured, a JSON run summary is POSTed from both the success and
 failure paths. Reporting never fails the run. See [Logging and Reporting](Logging-and-Reporting).
 
 ## 7. Exit
 
-**Exit code 0 does not mean every item installed.** Per-item failures are caught and swallowed
-so the run can continue, so a run in which every single item failed still exits 0, still
-writes `Stage=Completed`, and still writes `LastRunVersion`. Exit code 1 is reserved for
-things that stop the run outright: not elevated, no resolvable manifest URL, a manifest that
-would not download or parse, an unhandled exception, or a 30-minute wait on another instance.
+**Exit code 0 does not mean every item installed.** Per-item failures are caught so the run can
+continue, and the exit code is 0 either way: a run in which every single item failed exits 0
+exactly like a clean one. Exit code 1 is reserved for things that stop the run outright: not
+elevated, no resolvable manifest URL, a manifest that would not download or parse, an unhandled
+exception, or a 30-minute wait on another instance.
 
-To know whether a run actually worked, check three things rather than the exit code: count
-`Failed to install package ` lines in the newest log under
-`C:\ProgramData\ManagedBootstrap\logs`; confirm `Stage` is `Completed` on both phase keys
-under `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\`; and confirm
-`C:\ProgramData\ManagedBootstrap\cache` is empty.
+Everything else about the run does distinguish the two. A run with failures marks its phases
+`Failed`, ends the log with `BootstrapMate completed with N failed package(s)`, skips the
+`LastRunVersion` write, and POSTs `success: false`. So to know whether a run worked, check the
+things the exit code does not carry: count `Failed to install package ` lines in the newest
+`bootstrap.log` under `C:\ProgramData\ManagedBootstrap\logs`; confirm `Stage` is `Completed`
+on both phase keys under `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\`; confirm
+`LastRunVersion` is present; and confirm `C:\ProgramData\ManagedBootstrap\cache` is empty.
 
 ## See also
 

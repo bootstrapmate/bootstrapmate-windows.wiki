@@ -32,7 +32,7 @@ There are exactly two Cimian-aware behaviours in the code:
 |---|---|
 | The CLI and GUI | `C:\Program Files\BootstrapMate` (on the system `PATH`) |
 | The recurring task | `BootstrapMate Self-Heal`, daily 03:00, SYSTEM |
-| Run log | `C:\ProgramData\ManagedBootstrap\logs\<yyyy-MM-dd-HHmmss>.log` |
+| Run log | `C:\ProgramData\ManagedBootstrap\logs\<yyyy-MM-dd>\<HHmmss>ootstrap.log`, beside `events.jsonl` and `session.json` |
 | Phase status | `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\{SetupAssistant,Userland}` |
 | Completion marker | `HKLM\SOFTWARE\Cimian\BootstrapMate` → `LastRunVersion` |
 | Status file | `C:\ProgramData\ManagedBootstrap\status.json` |
@@ -102,6 +102,7 @@ Two more things that bite here:
   `exe` items.
 * A `ps1` that exits non-zero throws and the item is recorded as failed, but the run
   continues and still exits 0. Do not read the process exit code as "Cimian is configured".
+  The failure does reach the phase status and suppresses `LastRunVersion`, so read those.
 
 ## Verifying the handoff
 
@@ -114,13 +115,15 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate' -Name LastRunVersion
 Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant'
 ```
 
-`Stage` should read `Completed`. Note that `--status` reports from a different registry root
-and will not tell you this; see [Logging and Reporting](Logging-and-Reporting).
+`Stage` should read `Completed`, and `LastRunVersion` should be present — a run that failed any
+package marks the phase `Failed` and writes no `LastRunVersion`. Note that `--status` reports
+from a different registry root and will not tell you this; see
+[Logging and Reporting](Logging-and-Reporting).
 
 Confirm no item failed. The exit code will not tell you, so count failures in the log:
 
 ```
-Select-String 'Failed to install package ' (Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+Select-String 'Failed to install package ' (Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 ```
 
 Confirm the cache is empty. A cached file is deleted after a successful install and kept

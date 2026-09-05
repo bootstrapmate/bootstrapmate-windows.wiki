@@ -92,9 +92,11 @@ Finally, run it once on a test device with logging turned up:
 & 'C:\Program Files\BootstrapMate\managedbootstrapinstall.exe' --url https://example.com/bootstrap/bootstrapmate.json --verbose --no-dialog
 ```
 
-Then confirm the result from the log in `C:\ProgramData\ManagedBootstrap\logs` and from
+Then confirm the result from the newest `bootstrap.log` under
+`C:\ProgramData\ManagedBootstrap\logs\<date>\<time>\` and from
 `HKLM\SOFTWARE\Cimian\BootstrapMate\Status`. Do not use the process exit code as a health
-signal: a run in which every package failed still exits 0. An empty
+signal: a run in which every package failed still exits 0, though it does mark its phases
+`Failed` and withhold `LastRunVersion`. An empty
 `C:\ProgramData\ManagedBootstrap\cache` directory is the healthy state, because a cached file
 is only kept when its install failed.
 

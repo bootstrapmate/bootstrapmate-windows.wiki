@@ -99,18 +99,27 @@ Debug level: the absence of the optional progress dialog, and all output from sb
 
 ## 5. Confirm the result
 
-**Read the newest log.** One file is written per run, named `yyyy-MM-dd-HHmmss.log` in local
-time:
+**Read the newest log.** Each run gets its own session directory in local time,
+`C:\ProgramData\ManagedBootstrap\logs\yyyy-MM-dd\HHmmss\`, holding `bootstrap.log` beside
+`events.jsonl` and `session.json`. Recurse to find it:
 
 ```
-Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 ```
 
 A successful run contains `=== BootstrapMate Session Started ===`, a
 `[SECTION] Processing Setup Assistant packages` line, one `[PROGRESS] Processing: <name>` and
 `[SUCCESS] <name> installed successfully` per item, and finally
-`[COMPLETION] BootstrapMate completed successfully!` with a duration. Logs older than 30 days
-are pruned automatically.
+`[COMPLETION] BootstrapMate completed successfully!` with a duration. A run with failures ends
+`[COMPLETION] BootstrapMate completed with N failed package(s)` instead. Day directories older
+than 30 days, and session directories beyond the newest 100, are pruned automatically.
+
+`events.jsonl` carries the same lines as JSON, one record each, which is the easier surface to
+check from a script:
+
+```
+Get-Content <session>\events.jsonl | ConvertFrom-Json | Where-Object level -eq ERROR
+```
 
 **Read the registry status.** Each phase writes its own key, in both the 64-bit and 32-bit
 views:
@@ -124,7 +133,9 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate\Status\Userland'
 was absent from the manifest. The key also carries `StartTime`, `CompletionTime`, `ExitCode`,
 `Architecture`, `BootstrapUrl`, `LastError` and `RunId`.
 
-A successful run additionally writes the build version it ran:
+A run in which every package installed additionally writes the build version it ran. A run with
+any failed package does not, so the absence of this value on a device that has run is itself a
+signal:
 
 ```
 Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate' -Name LastRunVersion
@@ -145,8 +156,9 @@ Get-ChildItem C:\ProgramData\ManagedBootstrap\cache
 An empty directory is the healthy state. Any file in it is a failed install.
 
 Do not treat exit code 0 as proof. Per-item failures are caught and the run continues, and a
-run in which every item failed still exits 0 and still writes `LastRunVersion`. Count
-`Failed to install package ` lines in the log instead.
+run in which every item failed still exits 0. It does not write `LastRunVersion` and it does
+mark its phases `Failed`, so those are the values to read. Count
+`Failed to install package ` lines in the log as well.
 
 ## Next
 

@@ -4,10 +4,12 @@ Symptom-first diagnosis for a provisioning run that did something you did not ex
 list of known issues in the current code that an administrator can plausibly run into. Read
 [Logging and Reporting](Logging-and-Reporting) first if you have not yet found the log.
 
-Everything below assumes you have the newest log to hand:
+Everything below assumes you have the newest log to hand. Each run has its own session
+directory, `C:\ProgramData\ManagedBootstrap\logs\yyyy-MM-dd\HHmmss\`, so the search has to
+recurse:
 
 ```
-Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 ```
 
 ## Symptoms
@@ -35,9 +37,11 @@ look for `Another BootstrapMate instance is already running - waiting for it to 
 after 30 minutes, `Timed out after 30 minutes waiting for another BootstrapMate instance to finish`.
 
 **The run exited 0 but nothing installed.**
-Exit code 0 is not a package-health signal. Per-package exceptions are caught and the loop
-continues, and a successful `ProcessManifest` writes `LastRunVersion` regardless of how many
-items failed. Count the failures in the log instead:
+Exit code 0 is not a package-health signal, and never has been: a run whose packages all failed
+exits 0 exactly like a clean one. What the run does report is the failure everywhere else —
+the phase goes to `Failed` with the failed names in `LastError`, the log's last lines count
+them, `LastRunVersion` is not written, and the reporting POST carries `success: false`. Count
+the failures in the log:
 
 ```
 Select-String 'Failed to install package ' <logfile>
@@ -112,7 +116,9 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate' -Name LastRunVersion
 **The GUI passed a switch that did nothing.**
 The GUI builds its command line from the full settings object and emits `--headers`,
 `--follow-redirects`, `--dry-run` and `--reboot`. The CLI's argument switch has no cases for
-any of them and no default arm, so they are consumed and discarded without a warning. A
+any of them and no default arm, so they are consumed and discarded without a warning.
+`--headers` is worse: the switch is unrecognised and its value is not consumed either, so the
+header string is left in the argument stream to be discarded in turn. A
 "dry run" started from the GUI installs packages for real. The GUI also always prepends
 `--verbose` to whatever it runs, which is why a GUI-launched run's log is noisier than a
 task-launched one.
@@ -144,7 +150,9 @@ consequences. No fixes or timelines are implied.
 `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\{phase}` and `HKLM\SOFTWARE\Cimian\BootstrapMate\LastRunVersion`.
 `--status`, `--clear-status`, the MSI's registry component and all three example detection
 scripts use `HKLM\SOFTWARE\BootstrapMate`. Consequences: `--status` reports the MSI's
-install-time version as a completion version; `--clear-status` deletes a key nothing writes
+install-time version as a completion version — its per-phase block does read the right key, so
+the phase lines are correct and the completion block below them is not; `--clear-status`
+deletes a key nothing writes
 and a status file path that is not used, leaving the real status intact; the path hints
 `--status` prints are wrong; and detection rules copied from the example scripts report on the
 MSI install rather than on a completed run.
@@ -168,12 +176,18 @@ Consequence: the templates fail to parse, so ADMX ingestion into Intune and load
 `HKLM\SOFTWARE\Policies\BootstrapMate` still work when written directly by OMA-URI or by a
 plain registry write.
 
-**Per-package exceptions are swallowed, and the exit code does not reflect them.** Each
-package's failure is caught, logged as `Failed to install package {name}: {msg}`, and the loop
-continues by design. A run in which every package fails still returns exit code 0 and still
-writes `LastRunVersion`. Consequence: any orchestration or detection that treats a zero exit
-code, or the presence of `LastRunVersion`, as "all packages installed" will report success on
-a completely failed run.
+**The exit code does not reflect package failures.** Each package's failure is caught, logged
+as `Failed to install package {name}: {msg}`, and the loop continues by design — that part is
+intended, and the failures are now carried out of the loop: the phase is marked `Failed`,
+`LastRunVersion` is not written, and the run summary reports `success: false`. The process
+exit code was not changed. Consequence: a run in which every package failed still exits 0, so
+orchestration that keys on the exit code alone still reads it as a success. Key on
+`LastRunVersion` or on the phase `Stage` instead.
+
+**`session.json` never records the run's outcome.** The method that rewrites it at the end of
+a run is not called from anywhere. Consequence: `session.json` in every session directory,
+including runs that finished hours ago, reads `"status": "running"` with no `end_time` and with
+`events`, `errors` and `warnings` all zero. Read `events.jsonl` for the run's real content.
 
 **One MSI failure path returns without throwing.** If `Process.Start` returns null for
 `msiexec.exe`, the retry loop logs
@@ -198,13 +212,18 @@ silent mode, logging `Running in silent mode but not elevated - cannot show UAC 
 Consequence: an unelevated `--silent` invocation always returns 1 without doing anything.
 
 **`--reset-chocolatey` and the unelevated startup prompt read from stdin.** Both call
-`Console.ReadLine()`. Consequence: either one blocks indefinitely under a scheduled task or
-any other non-interactive host.
+`Console.ReadLine()`. `--reset-chocolatey` prompts unconditionally, with no silent or
+non-interactive bypass despite a comment promising one. The elevation prompt is skipped under
+`--silent`, so it only bites an unelevated non-interactive run that did not pass the flag.
+Consequence: `--reset-chocolatey` blocks indefinitely under a scheduled task or any other
+non-interactive host.
 
 **The daily task passes a flag its own help text calls deprecated.** The self-heal task's
 command line includes `--force`, and `--force` still triggers the aggressive cache clear.
 Consequence: every 03:00 run deletes the BootstrapMate cache directory and the Chocolatey
-cache, temp, `lib-bad` and log directories, and runs `choco cache clear`.
+temp, `lib-bad`, `.chocolatey` and log directories, and runs `choco cache clear`. Note that
+`.chocolatey` is not a cache — it is where Chocolatey records what it has installed — so the
+nightly run also discards that record.
 
 **Chocolatey repair rewrites the machine PATH.** When the Chocolatey directory exists but
 `choco.exe --version` fails, BootstrapMate runs an escalating cleanup that deletes
@@ -221,7 +240,20 @@ verification exists in the tool.
 
 **`appsettings.json` is not read.** The file ships alongside the CLI and declares a working
 directory, a service name, retry and timeout values and condition expressions. No
-configuration provider reads it. Consequence: editing it changes nothing.
+configuration provider reads it and no project copies it to the output. Consequence: editing
+it changes nothing.
+
+**`Directory.Build.props` describes a different product.** MSBuild does import it, but every
+value it sets is either overridden by the individual projects or simply wrong for them: it
+declares `net8.0-windows` where all three projects target `net10.0-windows`, an
+`AssemblyCompany` of `Your Organization`, and a fixed `AssemblyVersion` of `1.0.0.0` where the
+CLI builds a timestamp version. Consequence: read it as a description of the build and you
+will be wrong about the framework, the company and the version.
+
+**Chocolatey installs run with `--ignore-checksums`.** The switch is hardcoded on every
+Chocolatey install and upgrade. Consequence: combined with the absence of hash verification and
+the fact that `nupkg` items are not Authenticode-gated, nothing verifies a Chocolatey payload's
+integrity at any layer.
 
 **There is no Windows Service.** Despite the hosting and service-controller packages being
 referenced, and the README describing a service install, no service registration code exists.

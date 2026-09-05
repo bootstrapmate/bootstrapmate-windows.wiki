@@ -34,11 +34,15 @@ retried at all: the first non-zero exit fails the item.
 ## Why did the run exit 0 when nothing installed?
 
 Because per-item failures are caught deliberately so the run can continue, and the exit code
-reflects only whether the *run* completed. A run in which every single item failed still exits
-0, still records `Stage=Completed` on both phases, and still writes `LastRunVersion`. Exit code
-is not a package-health signal. To judge a run, count `Failed to install package ` lines in the
-newest log and check whether `C:\ProgramData\ManagedBootstrap\cache` is empty — any file left
-there is a failed install.
+reflects only whether the *run* completed. That has not changed: a run in which every single
+item failed still exits 0. The exit code is not a package-health signal.
+
+Everything else about the run is, though. Failed packages mark their phase `Failed` with the
+names in `LastError`, the log ends `BootstrapMate completed with N failed package(s)`,
+`LastRunVersion` is not written, and the reporting POST carries `success: false`. To judge a
+run, count `Failed to install package ` lines in the newest `bootstrap.log`, check for
+`LastRunVersion`, and check whether `C:\ProgramData\ManagedBootstrap\cache` is empty — any file
+left there is a failed install.
 
 ## Is there hash or signature verification of downloads?
 
@@ -93,8 +97,9 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate' -Name LastRunVersion
 
 Decide what you are detecting. To detect that **the MSI is installed**, read `Version` under
 `HKLM\SOFTWARE\BootstrapMate` — that is what the MSI writes. To detect that **a bootstrap run
-completed**, read `LastRunVersion` under `HKLM\SOFTWARE\Cimian\BootstrapMate`, remembering that
-it is written even if every item in the run failed.
+completed**, read `LastRunVersion` under `HKLM\SOFTWARE\Cimian\BootstrapMate`. It is written
+only when every package in the run installed, so a device that keeps failing keeps failing
+detection and keeps being retried.
 
 Do not copy the detection scripts in the repository's `examples/detection-scripts` directory
 as they stand. They read `LastRunVersion` from `HKLM\SOFTWARE\BootstrapMate` — the MSI's root,
@@ -141,9 +146,12 @@ change safely; test on a device you can rebuild.
 
 ## Where are the logs, and how long do they last?
 
-One file per run, in `C:\ProgramData\ManagedBootstrap\logs`, named `yyyy-MM-dd-HHmmss.log` in
-local time. Files whose last-write time is more than 30 days old are deleted at the start of
-each run. The log file always contains everything including Debug lines, regardless of
+One directory per run, `C:\ProgramData\ManagedBootstrap\logs\yyyy-MM-dd\HHmmss\` in local time,
+holding `bootstrap.log` (the human log), `events.jsonl` (the same lines as JSON records) and
+`session.json` (the run's metadata). At the start of each run, day directories older than 30
+days are deleted, all but the newest 100 session directories are deleted, and any flat `*.log`
+left at the logs root by the older layout whose last-write time is more than 30 days old is
+deleted too. `bootstrap.log` always contains everything including Debug lines, regardless of
 `--silent` or `--verbose` — those flags only affect console output. See
 [Logging and Reporting](Logging-and-Reporting).
 

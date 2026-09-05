@@ -112,8 +112,9 @@ This is the part that most often goes wrong, because two different registry root
   `LastRunVersion` values tell you the package is installed. They say nothing about whether a
   bootstrap run ever succeeded.
 * `HKLM\SOFTWARE\Cimian\BootstrapMate` is written **by a successful run**. `LastRunVersion`
-  under this key is set once, at the end of a run that completed without an unhandled
-  exception. Per-phase status lives under
+  under this key is set at the end of a run that neither threw nor had a package fail, so a
+  device whose packages keep failing keeps failing this detection and keeps being retried.
+  Per-phase status lives under
   `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant` and `...\Status\Userland`.
 
 For Win32 app detection — "is the MSI installed" — use the MSI-written key:

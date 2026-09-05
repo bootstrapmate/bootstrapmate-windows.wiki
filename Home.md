@@ -30,7 +30,8 @@ handling and no state carried between runs beyond the registry status keys.
 - **[Manifest Reference](Manifest-Reference)** — every key the parser actually reads. Shorter
   than you expect.
 - **[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas)** — read this before you file a
-  bug. Several documented knobs are inert, and a run can exit 0 with every package failed.
+  bug. Several documented knobs are inert, and the process exit code is 0 even on a run whose
+  packages all failed — detect on the registry, not on the exit code.
 
 New to the vocabulary, or arriving from Munki? Start at the [Glossary](Glossary), which spells
 out how BootstrapMate's "manifest" differs from a Munki or Cimian manifest.
@@ -47,8 +48,9 @@ macOS build does differently, it says so and links the equivalent page.
 ## Getting help
 
 Open an issue on this repository:
-https://github.com/bootstrapmate/bootstrapmate-windows/issues. Include the newest log from
-`C:\ProgramData\ManagedBootstrap\logs`, the output of
+https://github.com/bootstrapmate/bootstrapmate-windows/issues. Include the newest run's session
+directory from `C:\ProgramData\ManagedBootstrap\logs\<date>\<time>\` — `bootstrap.log` and
+`events.jsonl` — the output of
 `Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant'`, and the
 manifest you ran (with any credentials removed).
 

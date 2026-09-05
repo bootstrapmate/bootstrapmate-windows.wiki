@@ -90,11 +90,13 @@ minutes it gives up with
 ## What a failure does to the run
 
 An item failure is caught, logged as `Failed to install package {name}: {message}`, marked
-failed in the progress dialog, and stepped over. The next item runs. The phase still finishes
-as `Completed`, the run still writes `LastRunVersion`, and the process still exits 0.
+failed in the progress dialog, and stepped over. The next item runs. The failed names are
+carried to the end of the run: the phase finishes as `Failed` with `ExitCode` 1 and the names
+in `LastError`, `LastRunVersion` is not written, and the run summary reports `success: false`.
+The process still exits 0.
 
-So the exit code is not a package-health signal. To judge a run, count
-`Failed to install package ` lines in the log, or check whether
+So the exit code is not a package-health signal, though everything else is. To judge a run,
+count `Failed to install package ` lines in the log, read the phase `Stage`, or check whether
 `C:\ProgramData\ManagedBootstrap\cache` is empty — a cached file is kept only when its install
 failed.
 

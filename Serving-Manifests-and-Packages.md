@@ -171,7 +171,7 @@ Then walk the checklist:
   [Security and Package Verification](Security-and-Package-Verification).
 
 Then do the real check: run the tool once against the host with `--verbose` on a test
-device, and read the log at `C:\ProgramData\ManagedBootstrap\logs`. An empty cache directory
+device, and read the newest `bootstrap.log` under `C:\ProgramData\ManagedBootstrap\logs`. An empty cache directory
 afterwards means every item installed; anything left in
 `C:\ProgramData\ManagedBootstrap\cache` is a failure kept for inspection. Do not rely on the
 exit code — see [Command Line Reference](Command-Line-Reference).
