@@ -1,12 +1,13 @@
 # Example Manifests
 
-Three complete manifests you can copy, change the URLs in, and run. Every key used here is one
-the parser actually reads; see the [Manifest Reference](Manifest-Reference) for the full list
-and [Item Types](Item-Types) for what each `type` does.
+Four complete manifests you can copy, change the URLs and hashes in, and run. Every key used
+here is one the parser reads; see the [Manifest Reference](Manifest-Reference) for the full list
+and [Item Types](Item-Types) for what each `type` does. The repository also ships
+`examples/bootstrapmate.json`, a minimal two-phase manifest, and `examples/preflight.ps1`, a
+preflight script.
 
-The manifest shipped in the repository at `examples/bootstrapmate.json` is not runnable as
-written — its first entry has `displayname` but no `name`, and a missing `name` on any entry
-throws before the first install. Start from one of these instead.
+The `hash` values below are placeholders. Replace each with the real SHA-256 of your file, or
+remove the key; a `hash` that does not match fails the item.
 
 ## Minimum viable
 
@@ -41,7 +42,7 @@ management agent, then the runtime and the architecture-specific payload, and fi
 script that starts the handoff.
 
 Both phases run back to back in the same process, as SYSTEM, so treat the split as ordering
-plus separate status reporting rather than as two environments — see [Stages](Stages).
+plus separate status reporting rather than as two environments; see [Stages](Stages).
 
 ```json
 {
@@ -51,6 +52,7 @@ plus separate status reporting rather than as two environments — see [Stages](
       "url": "https://example.com/bootstrap/packages/sbin-installer-1.4.0.msi",
       "file": "sbin-installer-1.4.0.msi",
       "type": "msi",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
       "expectedPublisher": "Example Organisation"
     },
     {
@@ -96,11 +98,14 @@ plus separate status reporting rather than as two environments — see [Stages](
 }
 ```
 
-Four things in that manifest are worth pointing at.
+Five things in that manifest are worth pointing at.
 
-The installer helper is named `System Binary Installer`, which is one of the names that select
-the ten-attempt, retry-on-any-error MSI policy in [Retries and Timeouts](Retries-and-Timeouts).
-That naming is load-bearing, not decorative.
+The installer helper carries a `hash`, which pins the exact file, so a substituted download
+fails the item before it runs.
+
+The installer helper is named `System Binary Installer`, which selects the ten-attempt,
+retry-on-any-error MSI policy in [Retries and Timeouts](Retries-and-Timeouts), and always routes
+it to `msiexec`.
 
 The two redistributables are the same item twice, gated by `condition`, because `condition`
 only understands `architecture_x64` and `architecture_arm64`. On an x64 device the arm64 entry
@@ -171,12 +176,64 @@ the sbin-installer paths, and `expectedPublisher` and `allowUnsigned` only apply
 
 `allowUnsigned` on the driver package permits an installer whose Authenticode signature does
 not verify; it does not permit a signature from the wrong publisher, which is refused either
-way. The `nupkg` and `pkg` entries both need sbin-installer on the device — without it, `pkg`
-fails outright and `nupkg` falls through to Chocolatey, which will install Chocolatey from the
-internet if it is not already present.
+way. The `msi` item carries `arguments`, so it goes to `msiexec` even if it is Cimian-built. The
+`nupkg` and `pkg` entries both need sbin-installer on the device: without it, `pkg` fails
+outright and `nupkg` falls back to Chocolatey, which installs Chocolatey from the internet if it
+is not already present.
 
 The same manifest in YAML, if you would rather maintain it that way, is the same keys and the
 same values; serve it from a URL ending `.yaml` or `.yml`.
+
+## Preflight with baseline
+
+A manifest for a fleet where the same document provisions new machines and keeps provisioned
+ones current through the daily task. The preflight decides which: a provisioned machine gets a
+baseline, which refreshes `setupassistant` without a dialog and skips `userland`. See
+[Preflight and Baseline](Preflight-and-Baseline).
+
+```json
+{
+  "preflight": [
+    {
+      "name": "Preflight",
+      "url": "https://example.com/bootstrap/scripts/preflight.ps1",
+      "file": "preflight.ps1",
+      "type": "ps1",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "setupassistant": [
+    {
+      "name": "Management Agent",
+      "url": "https://example.com/bootstrap/packages/ManagementAgent-5.1.0.msi",
+      "file": "ManagementAgent-5.1.0.msi",
+      "type": "msi",
+      "hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "version": "5.1.0",
+      "upgradeCode": "{00000000-0000-0000-0000-000000000001}"
+    },
+    {
+      "name": "Enrollment Setup",
+      "url": "https://example.com/bootstrap/scripts/enrollment-setup.ps1",
+      "file": "enrollment-setup.ps1",
+      "type": "ps1",
+      "baseline": false
+    }
+  ],
+  "userland": [
+    {
+      "name": "Welcome Script",
+      "url": "https://example.com/bootstrap/scripts/welcome.ps1",
+      "file": "welcome.ps1",
+      "type": "ps1"
+    }
+  ]
+}
+```
+
+In a baseline run, `Management Agent` is skipped without a download when version 5.1.0 or newer
+of that product is installed, `Enrollment Setup` is left out because of `"baseline": false`, and
+`Welcome Script` does not run because baseline skips `userland`.
 
 ## See also
 
@@ -184,4 +241,5 @@ same values; serve it from a URL ending `.yaml` or `.yml`.
 - [Manifest Reference](Manifest-Reference)
 - [Item Types](Item-Types)
 - [Stages](Stages)
+- [Preflight and Baseline](Preflight-and-Baseline)
 - [Getting Started](Getting-Started)

@@ -1,153 +1,135 @@
 # How It Works
 
-This page describes what actually happens during a run, in order. Read it when a run did
-something you did not expect and you need to know which step could have produced that
-behaviour.
+This page describes what happens during a run, in order. Read it when a run did something you
+did not expect and you need to know which step could have produced it.
 
 ## 1. Invocation
 
-A run is one execution of `managedbootstrapinstall.exe`. Nothing is resident between runs.
-There are three ways a run starts on a managed device: the MSI triggers one at
-`InstallFinalize`, the `BootstrapMate Self-Heal` scheduled task starts one daily at 03:00 as
-`SYSTEM`, and you can start one by hand or from your MDM.
+A run is one execution of `managedbootstrapinstall.exe`; nothing is resident between runs. On a
+managed device a run starts three ways: the MSI starts the `BootstrapMate Self-Heal` task during
+install, the same task runs daily at 03:00 as SYSTEM, and you can start one by hand or from your
+MDM.
 
-Before any argument parsing, the process prunes logs older than 30 days, deletes phase status
-entries whose `CompletionTime` is more than 24 hours old, and **empties the download cache
-directory entirely**. Then `--version`/`-V` is honoured if and only if it is the first
-argument; `--silent` and `--verbose`/`-v` are picked up from anywhere in the argument list.
+`--last-run`, `--version`/`-V` and `--status` are answered first, from any position, without
+elevation, logging or a lock. Everything else needs administrator rights.
 
-Next comes the administrator check. Elevated, the run continues. Unelevated and interactive,
-it offers a UAC relaunch. Unelevated with `--silent`, it refuses to raise UAC and returns 1.
-Finally the run takes the global single-instance mutex; if another run holds it, this one
-waits up to 30 minutes and then gives up with exit code 1.
+An elevated run then, before reading anything from disk:
+
+1. Resets the ACL on `C:\ProgramData\ManagedBootstrap` and removes links and anything a
+   non-administrator created there.
+2. Removes the stale 32-bit settings key, once.
+3. Moves any credential header found in the policy or settings key into the protected
+   `Secrets` key.
+
+The configuration loads, `SilentMode` and `VerboseMode` from it are applied, and the logger opens
+the run's session directory, pruning logs past 30 days and sessions past the newest 100. Each
+startup action above is logged as a warning, and so is any retired setting still turned on.
+
+Unelevated, the run exits `3` unless it can ask on an interactive console, in which case it
+offers a UAC relaunch. Elevated, it takes the global single-instance mutex, waiting up to 30
+minutes for another run, then exits `1` if it never gets it.
+
+Inside the lock, it sets `BOOTSTRAPMATE_BASELINE_EXIT_CODE=2` for every child process, deletes
+phase status keys completed more than 24 hours earlier, and empties the download cache. Then it
+parses the remaining switches; an unrecognised one exits `1`.
 
 ## 2. Manifest fetch
 
-The manifest URL comes from `--url` if you passed one — that value bypasses the settings
-system entirely. Otherwise it is resolved through the precedence chain in
-[Preferences](Preferences): the URL baked into the binary, then `HKCU` settings, then `HKLM`
-settings, then the policy key `HKLM\SOFTWARE\Policies\BootstrapMate`, highest wins. Because
-the baked-in default is non-empty and the MSI writes a machine-level value, a URL is
-effectively always resolvable.
+The manifest URL is `--url` if given, otherwise policy, then machine settings, then the built-in
+default; see [Preferences](Preferences). `DryRun` in configuration stops the run here with exit
+`1`.
 
-The manifest is fetched with a default `HttpClient` — a 100-second timeout, redirects
-followed. The `NetworkTimeout` and `FollowRedirects` settings do not affect this; see
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas). If an `AuthorizationHeader` is
-configured it is sent with the manifest request, and the manifest URL's host is remembered as
-the run's authorised host.
+`last-run.json` is written with status `running`. If the previous record was still `running`,
+that run died, and it is recorded as `interrupted` first. The manifest is fetched with a timeout
+of `NetworkTimeout` seconds, with the `Authorization` header if one is configured, and the
+manifest's host is remembered as the only host the header may go to. The body is parsed as JSON,
+or as YAML when the URL ends `.yaml`/`.yml` or the content does not start with `{` or `[`. A
+download or parse failure ends the run with exit `1`.
 
-The response is parsed as JSON, or as YAML when the URL path ends `.yaml`/`.yml` or the
-content does not start with `{` or `[`. A parse or download failure ends the run with exit
-code 1.
+## 3. Preflight
 
-## 3. Phase ordering
+If the manifest has a non-empty `preflight` array, each `ps1` script runs in manifest order and
+its exit code decides the mode: `0` Skip, `2` Baseline, any other positive code Provision, a
+negative code or a script that cannot run Failed. Without one, the run provisions. The run's
+`run_type` is set from the decision.
 
-The two phases run in a fixed order — `setupassistant` first, then `userland` — **in the same
-process, in the same run**, with no wait in between. A phase whose root key is missing from
-the manifest is recorded as `Skipped`.
+* **Skip** ends the run with exit `0`.
+* **Failed** ends it with exit `1`.
+* **Baseline** consults the throttle in `baseline.json`. A throttled baseline ends as `skip` with
+  exit `0`, having downloaded nothing.
+* **Provision** mutes system sounds and opens the progress dialog, if csharpDialog is installed
+  and the dialog is not turned off.
 
-Within each phase the items are reordered before execution. Items are grouped by type: `msi`
-and `exe` first, then `nupkg`, then `ps1`/`powershell`, then anything else. Scripts whose
-`name` contains a cleanup-sounding word run last of all. Manifest order is preserved inside
-each group. This is logged as
-`Optimizing package installation order to prevent dependency conflicts`. There is no
-dependency graph — if item B needs item A, the order is not guaranteed by the manifest alone.
+See [Preflight and Baseline](Preflight-and-Baseline).
 
-If the optional progress dialog is available, every item from both phases is listed in it
-before the first install starts. That listing reads `name` from each item, so a single item
-missing `name` aborts the run before anything installs.
+## 4. Stage ordering
 
-### Where the device/user split actually comes from
+`setupassistant` runs, then `userland`, in the same process with no wait in between. A baseline
+skips `userland`. A stage whose key is missing is recorded as `Skipped`.
 
-**There is no OOBE or Enrollment Status Page (ESP) detection anywhere in this product.** The
-code does not probe enrollment state, does not test for a user session, does not wait for
-logon, and does not resume across a reboot. `setupassistant` and `userland` are labels for two
-lists in one process.
+Within each stage, items are reordered: `msi` and `exe` first, then `nupkg`, then `ps1`, then
+anything else, with scripts whose `name` contains a cleanup-sounding word last of all. Manifest
+order holds inside each group. There is no dependency graph. See [Stages](Stages).
 
-What makes the split real is *when the run is invoked*. The MSI's install-time trigger fires
-during the ESP, so those items land in the device phase; the daily `SYSTEM` task keeps the
-manifest converging afterwards. In both cases the process runs as `SYSTEM`, so `userland`
-items also execute as `SYSTEM` and not in a user's session. If you need something to run in a
-logged-in user's context, BootstrapMate is not the mechanism — put it in the ongoing
-management tool. This differs from macOS, where the stage names correspond to genuinely
-different points in provisioning; see
-[Stages](https://github.com/bootstrapmate/bootstrapmate-macintosh/wiki/Stages).
+### Where the device/user split comes from
 
-## 4. Per-item download and install
+There is no OOBE or ESP detection in this product. Nothing probes enrollment state, tests for a
+user session, waits for sign-in or resumes across a reboot. What makes the split real is when the
+run is started: the MSI's install-time trigger fires during the ESP, and the daily task runs
+afterwards. Both run as SYSTEM, so `userland` items also run as SYSTEM, not in a user's session.
+See [Autopilot and the ESP](Autopilot-and-the-ESP).
+
+## 5. Per-item download and install
 
 For each item, in order:
 
-1. **Condition.** If `condition` contains `architecture_x64` or `architecture_arm64` and the
-   OS architecture does not match, the item is skipped and logged `[SKIPPED]`. Any other
-   `condition` text is ignored — it is a substring test, not an expression language.
-2. **Cache.** Any existing cached copy of `file` is deleted first. Downloads are always fresh.
-3. **Download.** The `Authorization` header is attached only when the item's URL host matches
-   the manifest host; otherwise it is withheld and the omission is logged at Debug. A non-2xx
-   response produces `Download failed: {StatusCode}`.
-4. **Signature.** `msi` and `exe` items are verified with `WinVerifyTrust` when
-   `VerifyPackageSignatures` is on, which is the default. Revocation checking is deliberately
-   disabled, because OCSP and CRL are unreliable during OOBE. An untrusted signature can be
-   permitted with `allowUnsigned`; a publisher mismatch is always refused. `ps1`, `nupkg` and
-   `pkg` items are not signature-gated. See
+1. **Baseline filter.** In a baseline, an item with `"baseline": false` is skipped.
+2. **Condition.** If `condition` names an architecture other than the OS's, the item is skipped.
+3. **Baseline pre-check.** In a baseline, an item whose `hash` is in the install ledger, or whose
+   MSI `productCode`/`upgradeCode` is installed at its `version` or newer, is skipped without a
+   download.
+4. **Download.** Any cached copy is deleted, then the file streams to
+   `C:\ProgramData\ManagedBootstrap\cache\<file>`. The `Authorization` header goes only to the
+   manifest's host. Stalls, network errors and `5xx` responses are retried, up to three attempts.
+5. **Hash.** With a `hash`, the file's SHA-256 must match.
+6. **Baseline post-check.** In a baseline, a file already in the ledger, or an MSI whose product
+   is installed at its version or newer, is skipped and deleted.
+7. **Signature.** `msi` and `exe` items are checked with `WinVerifyTrust` when
+   `VerifyPackageSignatures` is on, the default. Revocation is not checked. See
    [Security and Package Verification](Security-and-Package-Verification).
-5. **Install.** Dispatch by `type` — `msiexec` for MSI, the executable itself for EXE,
-   `powershell.exe` for scripts, sbin-installer or Chocolatey for `nupkg`, sbin-installer for
-   `pkg`. Details and per-type exit-code handling are in [Item Types](Item-Types).
-6. **Cleanup.** On success the cached file is deleted. On failure it is kept on purpose, with
-   `Keeping cached file for inspection`. A non-empty
-   `C:\ProgramData\ManagedBootstrap\cache` therefore means something failed.
+8. **Install.** Dispatch by `type`; see [Item Types](Item-Types). MSIs retry certain exit codes
+   and wait out other installers; see [Retries and Timeouts](Retries-and-Timeouts).
+9. **Record.** On success the file's hash goes into the install ledger and the cached file is
+   deleted. On failure the file is kept, with `Keeping cached file for inspection`.
 
-## 5. Retry handling
+Each item is recorded in `last-run.json` as `installed`, `skipped` or `failed`. A failed item does
+not stop the run; it is logged as `Failed to install package {name}: {msg}` and the next item
+runs.
 
-Retries exist for MSI installs only. A normal MSI gets up to 5 attempts, 10 seconds apart, and
-only for the retryable exit codes 1603, 1619, 1620 and 1612. An sbin-installer package is
-treated as critical: up to 10 attempts, 15 seconds apart, retried on any error.
+## 6. Status and records
 
-Exit code 1618 — another Windows Installer transaction in progress — is not a failure. The run
-waits on the installer mutex before each attempt, and a 1618 result backs off and retries
-*without* consuming the retry budget, up to 30 collisions. Colliding with the Intune
-Management Extension is expected and benign.
+Each stage writes its key under `HKLM\SOFTWARE\BootstrapMate\Status\`, in both registry views,
+and the same record into `status.json`. A stage with a failed package is `Failed` with the names
+in `LastError`. After a run with no failed package, the CLI's version is written to
+`LastRunVersion`.
 
-PowerShell, EXE, sbin-installer and Chocolatey items are **not** retried. The first non-zero
-exit fails the item.
-
-A failed item does not abort the run. The exception is caught, logged as
-`Failed to install package {name}: {msg}`, and the loop moves to the next item. See
-[Retries and Timeouts](Retries-and-Timeouts).
-
-## 6. Status and registry writes
-
-Each phase writes its own key under `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\`, in both the
-64-bit and 32-bit registry views, carrying `Stage`, `StartTime`, `CompletionTime`, `ExitCode`,
-`Phase`, `Architecture`, `BootstrapUrl`, `LastError` and `RunId`. The same information is
-mirrored to `C:\ProgramData\ManagedBootstrap\status.json`. A phase in which any package failed
-is marked `Failed`, with `ExitCode` 1 and the failed names in `LastError`. `LastRunVersion` is
-written to `HKLM\SOFTWARE\Cimian\BootstrapMate` only when the whole run was clean, so that a
-detection rule reading it keeps the deployment retrying after a failure.
-
-If `ReportingUrl` is configured, a JSON run summary is POSTed from both the success and
-failure paths. Reporting never fails the run. See [Logging and Reporting](Logging-and-Reporting).
+`last-run.json` and `session.json` are rewritten with the outcome. A baseline updates
+`baseline.json`; a completed provisioning run clears it. If `ReportingUrl` is set, a JSON run
+summary is POSTed; reporting never fails the run. See [Logging and Reporting](Logging-and-Reporting).
 
 ## 7. Exit
 
-**Exit code 0 does not mean every item installed.** Per-item failures are caught so the run can
-continue, and the exit code is 0 either way: a run in which every single item failed exits 0
-exactly like a clean one. Exit code 1 is reserved for things that stop the run outright: not
-elevated, no resolvable manifest URL, a manifest that would not download or parse, an unhandled
-exception, or a 30-minute wait on another instance.
-
-Everything else about the run does distinguish the two. A run with failures marks its phases
-`Failed`, ends the log with `BootstrapMate completed with N failed package(s)`, skips the
-`LastRunVersion` write, and POSTs `success: false`. So to know whether a run worked, check the
-things the exit code does not carry: count `Failed to install package ` lines in the newest
-`bootstrap.log` under `C:\ProgramData\ManagedBootstrap\logs`; confirm `Stage` is `Completed`
-on both phase keys under `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\`; confirm
-`LastRunVersion` is present; and confirm `C:\ProgramData\ManagedBootstrap\cache` is empty.
+| Code | Meaning |
+|---|---|
+| `0` | Every item installed or was skipped, or the preflight chose Skip, or a baseline was throttled |
+| `1` | Usage error, dry run, manifest fetch or parse failure, failed preflight, or 30 minutes waiting for another run |
+| `2` | The run completed but one or more packages failed |
+| `3` | Administrator rights were required and not obtained |
 
 ## See also
 
 - [Overview](Overview)
+- [Preflight and Baseline](Preflight-and-Baseline)
 - [Retries and Timeouts](Retries-and-Timeouts)
 - [Logging and Reporting](Logging-and-Reporting)
-- [Autopilot and the ESP](Autopilot-and-the-ESP)
 - [Troubleshooting and Gotchas](Troubleshooting-and-Gotchas)

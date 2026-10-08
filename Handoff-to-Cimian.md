@@ -14,17 +14,19 @@ BootstrapMate does **not** install Cimian, configure Cimian, or trigger a Cimian
 its own. There is no Cimian bootstrap built in. Every part of getting Cimian onto the device
 is something you put in your manifest.
 
-There are exactly two Cimian-aware behaviours in the code:
+There are two Cimian-aware behaviours in the code:
 
 * **Cimian-built MSI routing.** Before installing an item of `type` `msi`, BootstrapMate reads
-  the MSI and looks for the literal marker `CIMIAN_PKG_BUILD_INFO`. If it is present *and*
-  sbin-installer is available on the device, the package is installed through sbin-installer
-  rather than `msiexec`, because sbin-installer handles the embedded scripts in those packages
-  natively. Files whose name starts with `sbin-installer` are excluded from that check. If the
-  marker is present but sbin-installer is not, the package falls back to
-  `msiexec.exe /i "<path>" /qn /norestart`.
-* **Status registry root.** Run status is written under `HKLM\SOFTWARE\Cimian\BootstrapMate`.
-  This is a naming legacy, not an integration point — nothing reads it back except you.
+  the MSI and looks for the marker `CIMIAN_PKG_BUILD_INFO`. If it is present, sbin-installer is
+  available, the item has no `arguments`, and the item is not the sbin-installer package itself,
+  the package is installed through sbin-installer, which runs the embedded scripts in those
+  packages. Otherwise it goes to `msiexec.exe /i "<path>" /qn /norestart`. See
+  [Item Types](Item-Types#which-installer-runs-an-msi).
+* **Shared log format.** The session directory, `events.jsonl` and `session.json` use the same
+  layout and field names as Cimian's session logs, so the same readers work on both.
+
+Status written by older builds under `HKLM\SOFTWARE\Cimian\BootstrapMate` is copied to
+`HKLM\SOFTWARE\BootstrapMate` on startup; that is a migration, not an integration.
 
 ## What is left behind after a run
 
@@ -32,10 +34,12 @@ There are exactly two Cimian-aware behaviours in the code:
 |---|---|
 | The CLI and GUI | `C:\Program Files\BootstrapMate` (on the system `PATH`) |
 | The recurring task | `BootstrapMate Self-Heal`, daily 03:00, SYSTEM |
-| Run log | `C:\ProgramData\ManagedBootstrap\logs\<yyyy-MM-dd>\<HHmmss>ootstrap.log`, beside `events.jsonl` and `session.json` |
-| Phase status | `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\{SetupAssistant,Userland}` |
-| Completion marker | `HKLM\SOFTWARE\Cimian\BootstrapMate` → `LastRunVersion` |
+| Run log | `C:\ProgramData\ManagedBootstrap\logs\<yyyy-MM-dd>\<HHmmss>\bootstrap.log`, beside `events.jsonl` and `session.json` |
+| Last run | `C:\ProgramData\ManagedBootstrap\last-run.json` |
+| Phase status | `HKLM\SOFTWARE\BootstrapMate\Status\{Preflight,SetupAssistant,Userland}` |
+| Completion marker | `HKLM\SOFTWARE\BootstrapMate` → `LastRunVersion` |
 | Status file | `C:\ProgramData\ManagedBootstrap\status.json` |
+| Install ledger | `C:\ProgramData\ManagedBootstrap\installed.json` |
 | Cache | `C:\ProgramData\ManagedBootstrap\cache` — empty on a clean run |
 
 Plus, of course, whatever your manifest installed. That is the handoff: BootstrapMate's job
@@ -51,8 +55,9 @@ depends on it. BootstrapMate looks for it at `C:\Program Files\sbin\installer.ex
 `C:\Tools\sbin\installer.exe`, and finally via `where.exe installer.exe` — accepting only
 results whose path contains `sbin` or `System Binary`. An item whose `name` contains
 `System Binary Installer` or `sbin-installer`, or whose filename contains `sbin-installer`,
-is treated as a critical package and gets the long retry policy: 10 attempts, 15 seconds
-apart, retrying on any non-zero exit rather than only the retryable codes.
+is treated as a critical package and gets the long retry policy of 10 attempts, 15 seconds
+apart, retrying on any non-zero exit rather than only the retryable codes. The sbin-installer
+package itself always goes to `msiexec`.
 
 **2. The Cimian client itself**, as an ordinary `msi` item.
 
@@ -96,34 +101,29 @@ dependency graph. That default happens to put installer packages before configur
 scripts, which is what a Cimian handoff wants — but if you need a specific sequence, read
 [Stages](Stages) and [Item Types](Item-Types) before relying on it.
 
-Two more things that bite here:
+Three more things that bite here:
 
 * A `ps1` item is not Authenticode-gated. Signature verification applies only to `msi` and
-  `exe` items.
-* A `ps1` that exits non-zero throws and the item is recorded as failed, but the run
-  continues and still exits 0. Do not read the process exit code as "Cimian is configured".
-  The failure does reach the phase status and suppresses `LastRunVersion`, so read those.
+  `exe` items, so pin the script with `hash`.
+* A `ps1` that exits non-zero fails the item; the run continues and exits `2`. That tells you a
+  package failed, not that Cimian is configured.
+* If the same manifest also runs daily baselines, mark one-time steps such as a first check-in
+  `"baseline": false`. See [Preflight and Baseline](Preflight-and-Baseline).
 
 ## Verifying the handoff
 
 Work through these in order on the device.
 
-Confirm the run itself completed:
+Confirm the run itself completed, with every item installed or skipped:
 
 ```
-Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate' -Name LastRunVersion
-Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant'
+managedbootstrapinstall.exe --last-run
 ```
 
-`Stage` should read `Completed`, and `LastRunVersion` should be present — a run that failed any
-package marks the phase `Failed` and writes no `LastRunVersion`. Note that `--status` reports
-from a different registry root and will not tell you this; see
-[Logging and Reporting](Logging-and-Reporting).
-
-Confirm no item failed. The exit code will not tell you, so count failures in the log:
+The line should read `completed` with `failed=0`. For the per-phase detail:
 
 ```
-Select-String 'Failed to install package ' (Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+managedbootstrapinstall.exe --status
 ```
 
 Confirm the cache is empty. A cached file is deleted after a successful install and kept

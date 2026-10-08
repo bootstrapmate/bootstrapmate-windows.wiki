@@ -27,10 +27,10 @@ detection and no enrolment detection anywhere in the codebase. Nothing probes fo
 registry key, nothing looks for the ESP shell process, nothing tests for session 0, and
 nothing waits for a user to log in.
 
-The two manifest phases, `setupassistant` and `userland`, are **labels within a single
-process run**. `ProcessManifest` runs every `setupassistant` item and then immediately runs
-every `userland` item, in the same `await` chain, in the same process, under the same token.
-There is no pause between them and no second invocation.
+The manifest stages, `preflight`, `setupassistant` and `userland`, are **labels within a single
+process run**. The run executes the preflight, then every `setupassistant` item, then every
+`userland` item, in the same process, under the same token. There is no pause between them and
+no second invocation.
 
 `ManagementDetector`, despite its name, detects managed *settings* — values under
 `HKLM\SOFTWARE\Policies\BootstrapMate`. It does not detect MDM enrolment or provisioning
@@ -52,25 +52,30 @@ Guidance that follows from that:
   interactive user token, a user profile, or `HKCU` will not get one from a SYSTEM-context
   run. Deliver that work through a different mechanism — a logon task, a user-context Intune
   app, or a per-user configuration policy — and use `userland` for ordering only.
-* If you want a run that really is in the user's context, invoke
-  `managedbootstrapinstall.exe` yourself at that point, elevated, with a manifest whose
-  `setupassistant` array is absent so that phase is marked `Skipped`.
+* Starting the CLI yourself after sign-in does not make it user-context: it needs an elevated
+  administrator token, exits `3` without one, and does nothing per-user.
+* Use a `preflight` script to keep the daily task from provisioning a machine that is already
+  in use. Exit `0` skips the run; exit `2` runs a baseline that refreshes `setupassistant`
+  items without a dialog and never runs `userland`. See
+  [Preflight and Baseline](Preflight-and-Baseline).
 * Keep ESP-blocking work bounded. The MSI's custom action starts the scheduled task and
   ignores its result, so the MSI can finish while packages are still installing. If you mark
   the app as blocking, ESP will pass as soon as the MSI completes and its detection rule
-  matches — not when the manifest has finished. See
-  [Deployment](Deployment) for what the shipped detection scripts actually detect.
-* Do not rely on a reboot. There is no pending-reboot detection, no resume-after-reboot state
-  machine, and no reboot handling of any kind. `/norestart` is passed to every MSI install,
-  and the `Reboot` setting is never read. The only thing that resumes work is the daily task
-  re-running the entire manifest.
+  matches, not when the manifest has finished. To make the ESP wait for the bootstrap, detect on
+  `last-run.json`; see [Deployment](Deployment#detection).
+* Do not rely on a reboot. There is no pending-reboot detection, no resume after a reboot, and
+  no reboot handling of any kind. `/norestart` is passed to every MSI install. A run cut short by
+  a restart is recorded as `interrupted` by the next run, and the next run, from the daily task
+  or a reinstall, starts the manifest again.
 * Expect signature checks to work offline-ish. Authenticode verification runs with revocation
   checking deliberately disabled, because OCSP and CRL fetches are unreliable on the partly
   configured network of an OOBE session. See
   [Security and Package Verification](Security-and-Package-Verification).
-* Never put an interactive flag in an ESP invocation. `--reset-chocolatey` and the
-  unelevated-startup path both call `Console.ReadLine()` and will block forever under a
-  scheduled task.
+* Expect slow links. A package download fails only when no data arrives for `NetworkTimeout`
+  seconds (default 120) and is retried, so a large package on a congested ESP network keeps
+  going. See [Retries and Timeouts](Retries-and-Timeouts).
+* The progress dialog appears only when csharpDialog is installed at
+  `C:\Program Files\csharpDialog\dialog.exe` and the run provisions.
 
 ## The macOS equivalent
 

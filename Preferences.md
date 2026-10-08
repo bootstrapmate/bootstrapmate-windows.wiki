@@ -1,253 +1,207 @@
 # Preferences
 
-BootstrapMate for Windows is configured through the registry: a machine policy key that
-Intune or Group Policy writes, a machine settings key that the MSI writes, and a per-user
-key that the GUI writes. This page is the reference for every value name, where it lives,
-and which ones the command-line tool actually reads.
+BootstrapMate for Windows is configured through the registry: a policy key that Intune or
+Group Policy writes, a machine settings key that the MSI, the GUI and administrators write,
+and a protected key that holds the two credential headers. There is no per-user settings
+source. This page is the reference for every value name, where it lives and what it does.
 
 ## Precedence
 
-`ConfigManager` builds one effective configuration per run. Sources are applied lowest
-first, so a later source overwrites an earlier one:
+`ConfigManager` builds one effective configuration per run. Sources are applied lowest first,
+so a later source overwrites an earlier one:
 
-1. `BootstrapMateConstants.DefaultManifestUrl` baked into the binary
-2. `HKCU\SOFTWARE\BootstrapMate\Settings`
-3. `HKLM\SOFTWARE\BootstrapMate\Settings` — read in the 64-bit view, then the 32-bit view
-4. `HKLM\SOFTWARE\Policies\BootstrapMate` — the policy / Intune CSP key
+1. The default manifest URL compiled into the binary
+2. `HKLM\SOFTWARE\BootstrapMate\Settings`
+3. `HKLM\SOFTWARE\Policies\BootstrapMate`, the policy and Intune CSP key
+4. `HKLM\SOFTWARE\BootstrapMate\Secrets`, for `AuthorizationHeader` and `ReportingHeader` only
 5. Command-line switches
 
-So policy beats machine settings, machine settings beat user settings, and a command-line
-switch beats all of them. Two consequences are worth knowing before you debug a value that
-will not stick:
+Policy beats machine settings, and a command-line switch beats both. Both keys are read from
+the 64-bit registry view only. A copy of the settings key under `WOW6432Node` is stale: the
+MSI removes it, and the first elevated run removes it once, logging the value names it
+removed. The policy key is shared between the two views and is never removed.
 
-* Because the 32-bit view of `HKLM\SOFTWARE\BootstrapMate\Settings` is read *after* the
-  64-bit view, a 32-bit value overrides the 64-bit one at the same path.
-* `--url` does not go through `ConfigManager` at all — it is assigned directly, so it wins
-  regardless of what any registry key says.
-
-Only one command-line switch is wired into `ConfigManager` (`--no-dialog`). Every other
-switch is read from the argument array directly, which is why several config values below
-have no command-line equivalent and several policy values have no effect. See
-[Command Line Reference](Command-Line-Reference).
-
-`ManagementDetector` resolves policy value names through an alias table, so more than one
-spelling is accepted for some keys. Aliases are listed per setting below. A value existing
-under the policy key also makes the GUI mark that control **Managed by Policy** and refuse
-to write it to `HKCU`.
+`ManagementDetector` resolves policy value names through an alias table, so some keys accept
+more than one spelling. The aliases are listed per setting below. A value present under the
+policy key also makes the GUI show that control as **Managed by Policy** and refuse to edit
+it, and `--save-settings` skip it.
 
 ## Registry locations
 
-| Purpose | Path |
-|---|---|
-| Policy / Intune CSP (highest precedence) | `HKLM\SOFTWARE\Policies\BootstrapMate` |
-| Machine settings (written by the MSI) | `HKLM\SOFTWARE\BootstrapMate\Settings` |
-| User settings (written by the GUI) | `HKCU\SOFTWARE\BootstrapMate\Settings` |
+| Purpose | Path | Who can read it |
+|---|---|---|
+| Policy / Intune CSP (wins over settings) | `HKLM\SOFTWARE\Policies\BootstrapMate` | Every user |
+| Machine settings | `HKLM\SOFTWARE\BootstrapMate\Settings` | Every user |
+| Credential headers | `HKLM\SOFTWARE\BootstrapMate\Secrets` | SYSTEM and Administrators only |
 
-The Intune OMA-URI form documented in the ADMX header is:
+The Intune OMA-URI form documented in the ADMX is:
 
 ```
 ./Device/Vendor/MSFT/Policy/Config/BootstrapMate~Policy~BootstrapMate/{ValueName}
 ```
 
-String values are `REG_SZ`. Boolean values are `REG_DWORD` `1` or `0`; the loader also
-accepts a `REG_SZ` that parses as a boolean or an integer. Integer values are `REG_DWORD`.
+String values are `REG_SZ`. Boolean values are `REG_DWORD` `1` or `0`; the loader also accepts
+a `REG_SZ` that parses as a boolean, and under the policy key one that parses as an integer.
+Integer values are `REG_DWORD`.
+
+## Credential headers
+
+`AuthorizationHeader` and `ReportingHeader` carry credentials, so they live in
+`HKLM\SOFTWARE\BootstrapMate\Secrets`, whose ACL admits only SYSTEM and Administrators. Deliver
+a header through policy as usual. On the next elevated run, before the configuration loads,
+BootstrapMate moves it into the protected key:
+
+* A header found under the settings key is moved and deleted from settings.
+* A header found under the policy key, under any of its aliases, is moved and the policy value
+  is set to an empty string. It is emptied rather than deleted so the setting still shows as
+  managed.
+
+Each move is logged as a warning naming the setting and where it came from, never the value.
+A process that is not elevated cannot read the protected key and treats the header as unset.
+BootstrapMate never writes a header to its log, `session.json` or `last-run.json`, and it
+redacts `--headers` from every command line it logs.
 
 ## Summary
 
-| Key | Type | Required | Default | Summary |
-|---|---|---|---|---|
-| `ManifestUrl` | String | No | built-in default URL | The manifest to download and execute |
-| `AuthorizationHeader` | String | No | none | `Authorization` header, sent to the manifest host only |
-| `FollowRedirects` | Boolean | No | `0` | **No effect in the CLI** |
-| `Reboot` | Boolean | No | `0` | **No effect in the CLI** |
-| `DryRun` | Boolean | No | `0` | **No effect in the CLI** |
-| `SilentMode` | Boolean | No | `0` | **No effect in the CLI** — use `--silent` |
-| `VerboseMode` | Boolean | No | `0` | **No effect in the CLI** — use `--verbose` |
-| `EnableDialog` | Boolean | No | `1` | **No effect in the CLI** — use `NoDialog` |
-| `NoDialog` | Boolean | No | `0` | Suppress the progress dialog |
-| `DialogTitle` | String | No | `Setting Up Your Device` | Progress dialog window title |
-| `DialogMessage` | String | No | `Please wait while we install required software...` | Progress dialog body text |
-| `DialogIcon` | String | No | none | **No effect in the CLI** |
-| `BlurScreen` | Boolean | No | `0` | Run the progress dialog fullscreen |
-| `CustomInstallPath` | String | No | `C:\Program Files\BootstrapMate` | **No effect in the CLI** |
-| `NetworkTimeout` | Integer | No | `120` | **No effect in the CLI** |
-| `ReportingUrl` | String | No | none | POST target for the run summary |
-| `ReportingHeader` | String | No | none | `Authorization` header on the reporting POST |
-| `VerifyPackageSignatures` | Boolean | No | `1` | Authenticode-gate MSI and EXE installers |
-| `ExpectedPublisher` | String | No | none | Require the signer to contain this value |
-| `AllowUnsigned` | Boolean | No | `0` | Permit an untrusted or unsigned installer |
-
-Nine of these are configurable but inert. They are marked below and collected on
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
+| Key | Type | Default | Summary |
+|---|---|---|---|
+| `ManifestUrl` | String | built-in default URL | The manifest to download and run |
+| `AuthorizationHeader` | String | none | `Authorization` header, sent to the manifest host only |
+| `SilentMode` | Boolean | `0` | No console output |
+| `VerboseMode` | Boolean | `0` | Debug lines on the console |
+| `DryRun` | Boolean | `0` | Refuse to run |
+| `EnableDialog` | Boolean | `1` | `0` turns the progress dialog off |
+| `NoDialog` | Boolean | `0` | `1` turns the progress dialog off |
+| `DialogTitle` | String | `Setting Up Your Device` | Progress dialog title |
+| `DialogMessage` | String | `Please wait while we install required software...` | Progress dialog message |
+| `DialogIcon` | String | none | Progress dialog icon |
+| `BlurScreen` | Boolean | `0` | Progress dialog full screen |
+| `CustomInstallPath` | String | `C:\Program Files\BootstrapMate` | Read, but no code path uses it |
+| `NetworkTimeout` | Integer | `120` | Manifest timeout and download stall timeout, seconds |
+| `BaselineMinIntervalHours` | Integer | `144` | Minimum hours between completed baseline runs |
+| `ReportingUrl` | String | none | POST target for the run summary |
+| `ReportingHeader` | String | none | `Authorization` header on the reporting POST |
+| `VerifyPackageSignatures` | Boolean | `1` | Authenticode-gate MSI and EXE installers |
+| `ExpectedPublisher` | String | none | Require the signer to contain this value |
+| `AllowUnsigned` | Boolean | `0` | Permit an untrusted or unsigned installer |
 
 ## Connection
 
 ### `ManifestUrl`
 
 * **Type**: String
-* **Default**: a build-time URL compiled into the binary. Run `managedbootstrapinstall --help` on the build you have deployed to see the value it carries, and set this key explicitly rather than relying on it.
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `ManifestUrl`
-* **Settings value**: `HKLM\SOFTWARE\BootstrapMate\Settings` → `ManifestUrl`, or the same
-  path under `HKCU`
+* **Default**: a URL compiled into the build
 * **Policy aliases**: `ManifestUrl`, `url`, `jsonUrl`, `JsonUrl`, `ConfigURL`, `BootstrapUrl`
 
-The URL BootstrapMate downloads and executes. Setting it removes the need to pass `--url`.
+The URL BootstrapMate downloads and runs. Setting it removes the need to pass `--url`.
 
-A default URL is compiled into the binary and the MSI writes the same URL into
-`HKLM\SOFTWARE\BootstrapMate\Settings\ManifestUrl` at install time, so an effective URL is
-in practice always resolvable. Running with no arguments and no configuration therefore
-almost never prints the usage block — it runs against the built-in URL. Set your own value
-before deploying. See [Serving Manifests and Packages](Serving-Manifests-and-Packages).
+The MSI writes the build's default URL to `HKLM\SOFTWARE\BootstrapMate\Settings\ManifestUrl`
+on every install and upgrade, so a URL is always resolvable and a value you write to that key
+by hand is reset on the next upgrade. Set your own URL through policy, which wins over
+settings. See [Serving Manifests and Packages](Serving-Manifests-and-Packages).
 
 ### `AuthorizationHeader`
 
 * **Type**: String
 * **Default**: none
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `AuthorizationHeader`
+* **Stored in**: `HKLM\SOFTWARE\BootstrapMate\Secrets`
 * **Policy aliases**: `AuthorizationHeader`, `headers`, `Headers`
 
-The complete value of an `Authorization` request header. It is sent verbatim, so include
-the scheme (for example `Bearer <token>`).
+The complete value of an `Authorization` request header, sent verbatim, so include the scheme
+(for example `Bearer <token>`). Deliver it through policy or the GUI; see
+[Credential headers](#credential-headers) for where it ends up.
 
-The header is attached to the manifest request, and to a package download **only** when the
-package URL's host matches the manifest URL's host, compared case-insensitively. A package
-hosted anywhere else is fetched without it, and the run logs
-`Authorization header withheld for cross-host download: {url}` at Debug level. This scoping
-is deliberate: it keeps the credential from reaching third-party hosts, and it avoids the
-`403 Forbidden` that some object stores return for public objects requested with an
-`Authorization` header they cannot validate.
+It is attached to the manifest request, and to a package download **only** when the package
+URL's host matches the manifest URL's host, compared case-insensitively. A package hosted
+anywhere else is fetched without it, and the run logs `Authorization header withheld for
+cross-host download: {url}` at Debug level. This keeps the credential away from third-party
+hosts, and avoids the `403 Forbidden` some object stores return for a public object requested
+with an `Authorization` header they cannot validate.
 
-There is no command-line switch that sets this value. The GUI emits `--headers`, which the
-CLI ignores.
-
-### `FollowRedirects`
-
-* **Type**: Boolean
-* **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `FollowRedirects`
-
-**This setting has no effect on the command-line tool.** The value is read into the
-configuration object and never consulted by any execution path. Downloads use a default
-`HttpClient`, which follows redirects regardless of what you set here. The only place the
-value is honoured anywhere in the product is the GUI's "Preview manifest" button. See
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
+`--headers <value>` sets it for a single run.
 
 ## Behavior
-
-### `Reboot`
-
-* **Type**: Boolean
-* **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `Reboot`
-
-**This setting has no effect.** No reboot handling exists: `/norestart` is passed to every
-`msiexec` invocation, nothing detects a pending reboot, and nothing reboots at the end of a
-run. See [Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
-
-### `DryRun`
-
-* **Type**: Boolean
-* **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `DryRun`
-
-**This setting has no effect.** There is no dry-run mode. A run configured with `DryRun`
-enabled downloads and installs exactly as it otherwise would. See
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
 
 ### `SilentMode`
 
 * **Type**: Boolean
 * **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `SilentMode`
 * **Policy aliases**: `SilentMode`, `silent`
 
-**The configuration value has no effect.** Console suppression is decided by scanning the
-argument list for `--silent` before the configuration is loaded. Pass `--silent` on the
-command line instead.
+Suppresses console output, as `--silent` does. When it is on, a command line without
+`--silent` does not turn it off.
 
 ### `VerboseMode`
 
 * **Type**: Boolean
 * **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `VerboseMode`
 * **Policy aliases**: `VerboseMode`, `verbose`
 
-**The configuration value has no effect.** Verbose console output is decided by scanning
-the argument list for `--verbose` or `-v`. Pass one of those instead. The log file always
-receives Debug lines whether or not verbose is on.
+Writes Debug lines to the console, as `--verbose` does. The log file always receives Debug
+lines. When it is on, a command line without `--verbose` does not turn it off.
+
+### `DryRun`
+
+* **Type**: Boolean
+* **Default**: `0`
+
+BootstrapMate has no simulated install, so `DryRun` is honoured by refusing to run: every run,
+the scheduled task included, logs an error and exits `1` without installing anything. Leave it
+off except to deliberately stop a device from running.
 
 ## Dialog
 
-The progress dialog is an optional external binary at
-`C:\Program Files\csharpDialog\dialog.exe`. When it is absent every dialog call is a silent
-no-op and the only trace is a Debug-level log line.
+The progress dialog is an optional external binary, csharpDialog, at
+`C:\Program Files\csharpDialog\dialog.exe`. When it is absent every dialog call is a no-op and
+the only trace is a Debug log line. The dialog opens only on a run that provisions; a run whose
+preflight chose Skip or Baseline shows nothing. See [Preflight and Baseline](Preflight-and-Baseline).
 
 ### `EnableDialog`
 
 * **Type**: Boolean
 * **Default**: `1`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `EnableDialog`
 
-**This setting has no effect on the command-line tool.** The CLI reads `NoDialog`, not
-`EnableDialog`. Disabling `EnableDialog` in policy leaves the dialog enabled. Use
-`NoDialog` or `--no-dialog`.
+`0` turns the dialog off on every run, whatever the command line says.
 
 ### `NoDialog`
 
 * **Type**: Boolean
 * **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `NoDialog`
 
-Suppresses the progress dialog. Equivalent to the `--no-dialog` switch, which is the one
-command-line flag routed through `ConfigManager`.
+`1` turns the dialog off, as `--no-dialog` does. It is applied when the run takes its URL from
+configuration rather than `--url`. It is read from policy and settings but is not in the ADMX;
+use `EnableDialog` from a policy editor.
 
 ### `DialogTitle`
 
 * **Type**: String
 * **Default**: `Setting Up Your Device`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `DialogTitle`
 
-The dialog window title. `--dialog-title` overrides it for a single run.
+The dialog title. Applied when the run takes its URL from configuration; `--dialog-title` sets
+it for a run started with `--url`.
 
 ### `DialogMessage`
 
 * **Type**: String
 * **Default**: `Please wait while we install required software...`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `DialogMessage`
 
-The message shown above the progress bar. `--dialog-message` overrides it for a single run.
+The dialog message. Applied the same way as `DialogTitle`; `--dialog-message` is the
+command-line form.
 
 ### `DialogIcon`
 
 * **Type**: String
 * **Default**: none
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `DialogIcon`
 
-**This setting has no effect on the command-line tool.** The CLI always initialises the
-dialog with a null icon, so a configured path is never passed through. See
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
+Path to an `.ico` or `.png` passed to the dialog as `--icon`. Applied on every run.
 
 ### `BlurScreen`
 
 * **Type**: Boolean
 * **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `BlurScreen`
 
-Passes `--fullscreen` to the dialog binary, so the dialog covers the screen behind it.
-Equivalent to the `--blur-screen` switch.
+Passes `--fullscreen` to the dialog so it covers the screen behind it, as `--blur-screen` does.
+Applied when the run takes its URL from configuration.
 
 ## Advanced
 
@@ -255,26 +209,31 @@ Equivalent to the `--blur-screen` switch.
 
 * **Type**: String
 * **Default**: `C:\Program Files\BootstrapMate`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `CustomInstallPath`
 * **Policy aliases**: `CustomInstallPath`, `InstallPath`, `iapath`
 
-**This setting has no effect on the command-line tool.** It is exposed only through a
-helper the CLI never calls; the install location is fixed by the MSI. See
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
+Read into the configuration and shown in the GUI, but no code path uses it. The install
+location is fixed by the MSI.
 
 ### `NetworkTimeout`
 
 * **Type**: Integer (seconds)
 * **Default**: `120`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `NetworkTimeout`
-* **Constraint**: the ADMX declares a range of `10` to `600`
+* **Range**: clamped to `10`-`600`
 
-**This setting has no effect on the command-line tool.** The manifest and package
-`HttpClient` instances are constructed with .NET's default 100-second timeout, and the
-reporting POST uses a hard-coded 15 seconds. Neither reads this value. See
+The timeout for the manifest request, and how long a package download may go without
+receiving data before the attempt fails and is retried. A large package keeps downloading for
+as long as data keeps arriving, up to 30 minutes per attempt. See
 [Retries and Timeouts](Retries-and-Timeouts).
+
+### `BaselineMinIntervalHours`
+
+* **Type**: Integer (hours)
+* **Default**: `144`
+* **Range**: `0`-`8760` in the ADMX; `0` disables the limit for completed baselines
+
+The minimum time between completed baseline runs. A failed baseline gets one retry after 24
+hours whatever this says, and provisioning runs are never limited. The full rule is on
+[Preflight and Baseline](Preflight-and-Baseline).
 
 ## Reporting
 
@@ -282,25 +241,21 @@ reporting POST uses a hard-coded 15 seconds. Neither reads this value. See
 
 * **Type**: String
 * **Default**: none
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `ReportingUrl`
 * **Policy aliases**: `ReportingUrl`, `ReportURL`, `reportingUrl`
 
-Where to POST the run summary. When empty, no report is sent. The POST fires on both the
-success and failure paths and never fails the run. See
-[Logging and Reporting](Logging-and-Reporting) for the payload shape.
+Where to POST the run summary. When empty, no report is sent. The POST fires at the end of
+every run that reached the manifest, never fails the run, and times out after 15 seconds. See
+[Logging and Reporting](Logging-and-Reporting) for the payload.
 
 ### `ReportingHeader`
 
 * **Type**: String
 * **Default**: none
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `ReportingHeader`
+* **Stored in**: `HKLM\SOFTWARE\BootstrapMate\Secrets`
 * **Policy aliases**: `ReportingHeader`, `ReportingAuthorizationHeader`
 
 Sent verbatim as the `Authorization` header on the reporting POST. Unlike
-`AuthorizationHeader`, this one is not host-scoped — it goes to whatever `ReportingUrl`
-names.
+`AuthorizationHeader`, it is not host-scoped; it goes to whatever `ReportingUrl` names.
 
 ## Security
 
@@ -308,71 +263,75 @@ names.
 
 * **Type**: Boolean
 * **Default**: `1`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `VerifyPackageSignatures`
 * **Policy aliases**: `VerifyPackageSignatures`, `VerifySignatures`
 
-Enables the Authenticode gate on downloaded `msi` and `exe` installers before they are
-executed. Enabled by default. Setting it to `0` disables the gate entirely for all item
-types. See [Security and Package Verification](Security-and-Package-Verification).
+Turns on the Authenticode gate for downloaded `msi` and `exe` installers. `0` turns it off for
+every item. See [Security and Package Verification](Security-and-Package-Verification).
 
 ### `ExpectedPublisher`
 
 * **Type**: String
 * **Default**: none
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `ExpectedPublisher`
 * **Policy aliases**: `ExpectedPublisher`, `Publisher`
 
-When set, the signer certificate's common name (or, if no CN can be extracted, its full
-subject) must contain this string, compared case-insensitively. This is a substring test,
-not an exact match. A manifest item may override it with its own `expectedPublisher` field.
+When set, the signer certificate's common name (or its full subject when no CN can be read)
+must contain this string, compared case-insensitively. It is a substring test. A manifest item
+may override it with its own `expectedPublisher`.
 
 ### `AllowUnsigned`
 
 * **Type**: Boolean
 * **Default**: `0`
-* **Required**: No
-* **Policy value**: `HKLM\SOFTWARE\Policies\BootstrapMate` → `AllowUnsigned`
 
-Permits an installer whose signature is missing, tampered with, or does not chain to a
-trusted root. A *publisher mismatch* is never bypassed by this setting. A manifest item may
-override it with its own `allowUnsigned` field.
+Permits an installer whose signature is missing, tampered with, or does not chain to a trusted
+root, with a warning in the log. A publisher mismatch is never permitted. A manifest item may
+override it with its own `allowUnsigned`.
 
-## The ADMX/ADML template
+## Retired settings
 
-`resources/BootstrapMate.admx` and `resources/en-US/BootstrapMate.adml` define the policies
-above for Group Policy and for Intune's ADMX ingestion, so an administrator can set them
-from a policy editor instead of writing registry values by hand. Every policy in the
-template is `class="Machine"`, targets `key="SOFTWARE\Policies\BootstrapMate"`, and declares
-`supportedOn` `windows:SUPPORTED_Windows_10_0`. Boolean policies write `1` when enabled and
-`0` when disabled.
+`FollowRedirects` and `Reboot` are not settings. A value still set to `1` for either, in policy
+or settings, is logged as a warning (`Setting FollowRedirects (policy) is ignored: it was never
+implemented and has been removed`) and otherwise ignored. Redirects are always followed, and
+BootstrapMate never restarts the machine.
 
-For Group Policy, the files go in the usual locations on the machine or in the central
-store:
+## The ADMX and ADML templates
+
+`resources/BootstrapMate.admx` and `resources/en-US/BootstrapMate.adml` define 18 policies
+for Group Policy and Intune ADMX ingestion: `ManifestUrl`, `AuthorizationHeader`,
+`SilentMode`, `VerboseMode`, `DryRun`, `EnableDialog`, `DialogTitle`, `DialogMessage`,
+`DialogIcon`, `BlurScreen`, `CustomInstallPath`, `NetworkTimeout`,
+`BaselineMinIntervalHours`, `ReportingUrl`, `ReportingHeader`, `VerifyPackageSignatures`,
+`ExpectedPublisher` and `AllowUnsigned`. Every policy is `class="Machine"` and targets
+`SOFTWARE\Policies\BootstrapMate`. Boolean policies write `1` when enabled and `0` when
+disabled. CI parses both files as XML on every build.
+
+For Group Policy, copy them to the usual locations on the machine or in the central store:
 
 ```
 C:\Windows\PolicyDefinitions\BootstrapMate.admx
+```
+
+```
 C:\Windows\PolicyDefinitions\en-US\BootstrapMate.adml
 ```
 
-**As shipped, both files are malformed XML and will not import.** Parsing
-`BootstrapMate.admx` fails with a mismatched tag at line 43: the `Reporting` category
-element is opened and never closed, so `</categories>` closes the wrong element, and the
-`ReportingHeader` policy closes its `<elements>` block without a closing `</policy>`.
-Parsing `BootstrapMate.adml` fails with a mismatched tag at line 193, where the
-`ReportingHeader` presentation is left unclosed. Group Policy will not load the template
-from `PolicyDefinitions` and Intune ADMX ingestion will reject it.
+## Inspecting the effective configuration
 
-Until the files are repaired, configure BootstrapMate by writing the registry values
-directly — by Intune OMA-URI against the policy key, by a Group Policy registry preference,
-or by any scripted registry write. The registry values themselves are unaffected by the
-template defect; the code reads them the same way whatever wrote them.
+Read the policy and settings keys. The `Secrets` key needs an elevated shell, and its values
+are credentials, so do not paste them anywhere.
+
+```powershell
+Get-ItemProperty 'HKLM:\SOFTWARE\Policies\BootstrapMate'
+```
+
+```powershell
+Get-ItemProperty 'HKLM:\SOFTWARE\BootstrapMate\Settings'
+```
 
 ## See also
 
 * [Command Line Reference](Command-Line-Reference)
+* [Managed Bootstrap Install App](Managed-Bootstrap-Install-App)
 * [Security and Package Verification](Security-and-Package-Verification)
 * [Serving Manifests and Packages](Serving-Manifests-and-Packages)
-* [Troubleshooting and Gotchas](Troubleshooting-and-Gotchas)
 * [Preferences on macOS](https://github.com/bootstrapmate/bootstrapmate-macintosh/wiki/Preferences)

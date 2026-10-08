@@ -10,6 +10,7 @@
 * [Manifests](Manifests)
 * [Manifest Reference](Manifest-Reference)
 * [Stages](Stages)
+* [Preflight and Baseline](Preflight-and-Baseline)
 * [Item Types](Item-Types)
 * [Conditions and Skipping](Conditions-and-Skipping)
 * [Retries and Timeouts](Retries-and-Timeouts)
@@ -18,6 +19,7 @@
 ### Configuration
 * [Preferences](Preferences)
 * [Command Line Reference](Command-Line-Reference)
+* [Managed Bootstrap Install App](Managed-Bootstrap-Install-App)
 * [Security and Package Verification](Security-and-Package-Verification)
 * [Serving Manifests and Packages](Serving-Manifests-and-Packages)
 

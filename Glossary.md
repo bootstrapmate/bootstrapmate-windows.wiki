@@ -8,15 +8,14 @@ BootstrapMate — those collisions are called out explicitly.
 
 ### manifest
 
-The document BootstrapMate downloads and executes: JSON or YAML, served over HTTPS, listing
-what to install. It has two root keys, `setupassistant` and `userland`, each holding an array
-of items.
+The document BootstrapMate downloads and runs: JSON or YAML, served over HTTPS, listing what to
+install. It has up to three root keys, `preflight`, `setupassistant` and `userland`, each holding
+an array of items.
 
 **This is not a Munki or Cimian manifest.** A Munki manifest describes the desired software
 state of a client and is re-evaluated on every check-in, with catalogs, pkginfo and an
 `installs` array behind it. A BootstrapMate manifest is a one-shot ordered list of downloads
-to run during provisioning; it has no desired-state semantics, no version comparison and no
-uninstall concept. If an admin hands you "the manifest" and you are not sure which one they
+to run during provisioning; it has no desired-state semantics and no uninstall concept. If an admin hands you "the manifest" and you are not sure which one they
 mean, ask. The full schema is in [Manifest Reference](Manifest-Reference).
 
 ### item
@@ -27,37 +26,47 @@ independent — one failing does not stop the others.
 
 ### phase
 
-The Windows name for the two top-level groupings in the manifest: `setupassistant` and
-`userland`. **The macOS build calls the same concept a `stage`**, following
-InstallApplications, and adds a third one. Read "phase" here and "stage" there as the same
-idea; see
-[Stages](https://github.com/bootstrapmate/bootstrapmate-macintosh/wiki/Stages).
+The Windows code and registry name for the manifest's groupings: `Preflight`, `SetupAssistant`
+and `Userland`, each with a status key under `HKLM\SOFTWARE\BootstrapMate\Status`. **The macOS
+build and this wiki call them stages.** Read "phase" and "stage" as the same idea.
 
-On Windows both phases run back to back in a single process, so the split is organisational —
-it comes from when the run is invoked, not from anything the tool detects at runtime. See
-[How It Works](How-It-Works).
+All stages run back to back in a single process, so the split is organisational; it comes from
+when the run is started, not from anything the tool detects. See [Stages](Stages).
 
 ### preflight
 
-An InstallApplications and macOS BootstrapMate stage: a single script that runs before
-everything else and can abort the run — for example, when the device turns out to be
-provisioned already. **There is no preflight phase on Windows.** Note also that Munki uses
-"preflight" for something different again: its own hook script that runs before each
-`managedsoftwareupdate` check.
+The first stage: PowerShell scripts whose exit code chooses the run's mode. `0` skips the run,
+`2` runs a baseline, any other positive code provisions, and a negative code fails the run. See
+[Preflight and Baseline](Preflight-and-Baseline). Munki uses "preflight" for something different:
+its own hook script that runs before each `managedsoftwareupdate` check.
+
+### baseline
+
+The mode a preflight chooses with exit `2`, for a machine already provisioned and in use. It runs
+`setupassistant` only, with no dialog, skips items already installed, and is throttled to once per
+`BaselineMinIntervalHours`. See [Preflight and Baseline](Preflight-and-Baseline).
+
+### install ledger
+
+`C:\ProgramData\ManagedBootstrap\installed.json`: the SHA-256 of every package file BootstrapMate
+has installed. A baseline skips any file already in it.
+
+### last-run record
+
+`C:\ProgramData\ManagedBootstrap\last-run.json`: the most recent run's mode, status and items,
+printed as one line by `--last-run`. See [Logging and Reporting](Logging-and-Reporting).
 
 ### setupassistant
 
-The first phase. On macOS the name is literal — it runs while Setup Assistant is still on
-screen, before any user session exists. On Windows it is a label for the first array in the
-manifest, which in practice runs during the Enrollment Status Page because that is when the
-MSI triggers the run.
+The first install stage. On macOS the name is literal: it runs while Setup Assistant is still on
+screen. On Windows it is a label for the first install array, which in practice runs during the
+Enrollment Status Page because that is when the MSI starts the run. Baseline runs refresh it.
 
 ### userland
 
-The second phase. On macOS it runs once a user session exists and can include user-context
-items. On Windows it runs immediately after `setupassistant` in the same `SYSTEM` process, so
-its items do **not** execute in a user's session. Anything genuinely user-context belongs in
-the ongoing management tool instead.
+The second install stage. On Windows it runs immediately after `setupassistant` in the same
+SYSTEM process, so its items do **not** run in a user's session, and a baseline never runs it.
+Anything genuinely user-context belongs in the ongoing management tool.
 
 ### handoff
 
@@ -97,12 +106,9 @@ install command, an uninstall command and a **detection rule**. BootstrapMate's 
 
 The PowerShell script an Intune Win32 app runs to decide whether the app is already installed:
 exit 0 means present, exit 1 means install it. Getting this wrong makes Intune reinstall
-endlessly. Note that a detection script written against
-`HKLM\SOFTWARE\BootstrapMate\LastRunVersion` detects the *MSI install*, not a completed
-bootstrap run — the completed-run value lives under `HKLM\SOFTWARE\Cimian\BootstrapMate`. The
-detection scripts shipped in the repository's `examples` directory read the former and compare
-it against a hard-coded version string. See
-[Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
+endlessly. `HKLM\SOFTWARE\BootstrapMate\LastRunVersion` is written by the MSI at install as well
+as by a clean run, so a rule on it alone detects the install; read `last-run.json` to detect a
+completed bootstrap. See [Deployment](Deployment#detection).
 
 ### ProductCode and UpgradeCode
 
@@ -118,9 +124,9 @@ never on a ProductCode.
 ### Cimian
 
 The Windows configuration-management client BootstrapMate normally hands off to: the ongoing
-layer that keeps software installed and updated after provisioning ends. BootstrapMate has one
-piece of specific knowledge about it — an MSI containing the marker `CIMIAN_PKG_BUILD_INFO` is
-routed to sbin-installer rather than `msiexec`. See [Handoff to Cimian](Handoff-to-Cimian).
+layer that keeps software installed and updated after provisioning ends. BootstrapMate routes an
+MSI containing the marker `CIMIAN_PKG_BUILD_INFO` to sbin-installer, and writes its session logs
+in Cimian's format. See [Handoff to Cimian](Handoff-to-Cimian).
 
 ### Munki
 
@@ -135,4 +141,5 @@ Windows; it appears here because the two BootstrapMate wikis share terminology.
 - [How It Works](How-It-Works)
 - [Manifest Reference](Manifest-Reference)
 - [Handoff to Cimian](Handoff-to-Cimian)
+- [Preflight and Baseline](Preflight-and-Baseline)
 - [FAQ](FAQ)

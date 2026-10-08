@@ -1,116 +1,104 @@
 # Logging and Reporting
 
-Where BootstrapMate writes its logs, exactly what a log line looks like, what status it leaves
-in the registry and on disk, and how to tell a healthy run from a bad one. Read this before
-you write any monitoring against the tool, because the status surface has a split between
-where status is written and where it is read.
+Where BootstrapMate writes its logs, what a log line looks like, what records it leaves on
+disk and in the registry, and how to tell a healthy run from a bad one. Read this before you
+write monitoring or an Intune detection rule against the tool.
+
+## Files at a glance
+
+Everything lives under `C:\ProgramData\ManagedBootstrap`:
+
+| Path | What it is |
+|---|---|
+| `logs\<yyyy-MM-dd>\<HHmmss>\bootstrap.log` | The human log for one run |
+| `logs\<yyyy-MM-dd>\<HHmmss>\events.jsonl` | The same lines as JSON records |
+| `logs\<yyyy-MM-dd>\<HHmmss>\session.json` | The run as a whole: mode, status, times, counts |
+| `last-run.json` | The most recent run's outcome, with one entry per item |
+| `status.json` | The latest status of each phase |
+| `baseline.json` | The baseline throttle's record; see [Preflight and Baseline](Preflight-and-Baseline) |
+| `installed.json` | The install ledger; see [Preflight and Baseline](Preflight-and-Baseline) |
+| `cache\` | Downloads. Empty after a clean run |
+
+The folder has its own ACL, set by the MSI and reset before every elevated run: owner SYSTEM,
+SYSTEM and Administrators full control, Users read, not inherited from `ProgramData`. Before
+each run BootstrapMate also removes links and anything a non-administrator created there, since
+a SYSTEM run acts on what it finds. Files under `logs\` written by an elevated administrator
+are kept and taken back for SYSTEM instead. Each removal is logged as a warning starting `Data
+directory:`.
 
 ## The session directory
 
-Each run owns a directory under `C:\ProgramData\ManagedBootstrap\logs`, named for the run's
-start time in **local** time — a day directory, then a time directory:
+Each run owns a directory named for its start time in local time:
 
 ```
 C:\ProgramData\ManagedBootstrap\logs\yyyy-MM-dd\HHmmss\
 ```
 
-That directory holds three files:
+The session id is the two names joined with a hyphen, `yyyy-MM-dd-HHmmss`, and every record in
+`events.jsonl` and `session.json` carries it. If a previous run started in the same second, the
+new directory takes a `_2` through `_9` suffix, which becomes part of the id. If the directory
+cannot be created, the run falls back to a single flat file at the logs root,
+`yyyy-MM-dd-HHmmss.log`, and writes no structured files. Search recursively to find both:
 
-| File | Contents |
-|---|---|
-| `bootstrap.log` | The human log. Every line the logger writes, in the format below. |
-| `events.jsonl` | The same lines as JSON records, one per line, appended as the run proceeds. |
-| `session.json` | The run as a whole — id, start time, run type, tool version, environment. |
-
-The run's session id is the two directory names joined with a hyphen, `yyyy-MM-dd-HHmmss`. It
-is the id every record in `events.jsonl` and `session.json` carries, so a session id is enough
-to name both the directory and every event in it.
-
-If a previous run started in the same second, the new directory takes a `_2` through `_9`
-suffix (`HHmmss_2`), and the suffix becomes part of the session id. If the directory cannot be
-created at all — ten runs in one second, or the path is not writable — the run falls back to a
-single flat file at the logs root, `yyyy-MM-dd-HHmmss.log`, and writes no structured files.
-Devices provisioned before this layout existed also have flat files at the root. Search
-recursively so you find both:
-
-```
+```powershell
 Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 ```
 
 ### Line format
 
-Every line is written by `Logger.FormatLine` as:
+Every line in `bootstrap.log` is:
 
 ```
-[{timestamp:yyyy-MM-dd HH:mm:ss}] {LEVEL,-5} {message}
+[yyyy-MM-dd HH:mm:ss] LEVEL message
 ```
 
-Three fields:
-
-* **timestamp** — local time, second resolution, in square brackets.
-* **LEVEL** — the level name, left-aligned and padded to a five-character column. That
-  padding is why `INFO` and `WARN` are followed by two spaces and `DEBUG`/`ERROR` by one.
-* **message** — the text, with any ANSI colour escapes stripped.
-
-Real lines:
+The timestamp is local time to the second. `LEVEL` is `DEBUG`, `INFO`, `WARN` or `ERROR`, padded
+to five characters, so `INFO` and `WARN` are followed by two spaces. Success lines are `INFO`
+with a `[SUCCESS]` marker. ANSI colour escapes are stripped.
 
 ```
-[2026-09-03 08:14:02] INFO  === BootstrapMate Session Started ===
-[2026-09-03 08:14:03] DEBUG Downloading manifest from: https://example.com/bootstrap/manifest.json
-[2026-09-03 08:14:07] WARN  MSI error 1603, retrying in 10 seconds... (attempt 1/5)
-[2026-09-03 08:14:19] ERROR Failed to install package Example App: Download failed: Forbidden
-[2026-09-03 08:14:20] INFO  [OUTPUT] Chocolatey: Installing the following packages:
+[2026-10-05 03:00:02] INFO  === BootstrapMate Session Started ===
+[2026-10-05 03:00:03] INFO  Downloading manifest from: https://example.com/bootstrap/bootstrapmate.json
+[2026-10-05 03:00:07] WARN  MSI error 1603, retrying in 10 seconds... (attempt 1/5)
+[2026-10-05 03:00:19] ERROR Failed to install package Example App: Download failed: Forbidden
+[2026-10-05 03:00:20] INFO  [OUTPUT] Example Tools: Installing the following packages:
 ```
 
-### Levels that reach the file
+The file receives every level, including `DEBUG`. `--verbose` and `--silent` change the console
+only.
 
-The logger has five levels — `Debug`, `Info`, `Warning`, `Error`, `Success` — but only four
-level names ever appear in the file. `Debug` writes `DEBUG`, `Warning` writes `WARN`, `Error`
-writes `ERROR`, and **everything else, including `Success`, writes `INFO`**. A successful
-install is an `INFO` line carrying a `[SUCCESS]` marker in the message, not a `SUCCESS` level.
+The run opens with a header: version, start time, process id, user, machine, OS, process and OS
+architecture, working directory, the command line with `--headers` redacted, whether the session
+is interactive, and the verbose and silent flags. It closes with `=== BootstrapMate Session Ended
+=== (Duration: …)`.
 
-The file always receives every level, including `DEBUG`. `--verbose`/`-v` and `--silent`
-affect the console and the pipe, never the file.
+Classification beyond the level is a bracketed marker at the start of the message:
+`[SECTION]`, `[PROGRESS]`, `[SUB-PROGRESS]`, `[SUCCESS]`, `[SKIPPED]`, `[COMPLETION]`,
+`[OUTPUT]`. Grep for these rather than the level.
 
-Classification beyond the level column is carried as a bracketed marker at the start of the
-message: `[SECTION]`, `[PROGRESS]`, `[SUB-PROGRESS]`, `[SUCCESS]`, `[SKIPPED]`,
-`[COMPLETION]`, `[OUTPUT]`. Grep for these rather than for the level.
+### Captured package output
 
-### Captured child output
-
-A package's own output is written back into the same log, one stamped line each, prefixed
-`[OUTPUT] {package}: `. Standard output is recorded at INFO and standard error at WARN. This
-covers PowerShell, EXE and Chocolatey items.
-
-sbin-installer is the exception: its output goes to `Logger.Debug` as
-`sbin-installer stdout: …` and `sbin-installer stderr: …`. It is still in the file, but it is
-DEBUG, so it will not show up if you are filtering.
-
-Multi-line messages are split on newline, blank lines are dropped, and every resulting line
-gets its own timestamp and level.
+A package's own output is written into the same log, one stamped line each, prefixed `[OUTPUT]
+{name}: `. Standard output is `INFO` and standard error is `WARN`. This covers PowerShell, EXE
+and Chocolatey items. sbin-installer's output is written at `DEBUG` as `sbin-installer stdout:
+…` and `sbin-installer stderr: …`.
 
 ## Structured events
 
-`events.jsonl` carries exactly the same records as `bootstrap.log` — every line written to the
-file is also appended here — but as one JSON object per line, so a run can be read by a program
-without parsing prose. The layout and field names match Cimian's session logs, so the same
-reader works on both tools.
-
-Each record has these fields:
+`events.jsonl` carries every line written to `bootstrap.log` as one JSON object per line. The
+layout and field names match Cimian's session logs and the macOS BootstrapMate's, so the same
+readers work on every tool.
 
 | Field | Meaning |
 |---|---|
-| `event_id` | `{session_id}-{NNNNN}`, the five-digit counter incrementing across the run. |
-| `session_id` | The run's session id. |
-| `timestamp` | Local time to the millisecond with offset, `yyyy-MM-ddTHH:mm:ss.fff+zz:zz`. |
-| `level` | `DEBUG`, `INFO`, `WARN` or `ERROR` — the same four the file uses. |
-| `event_type` | See the table below. |
-| `status` | `SUCCESS`, `SKIPPED`, `PROGRESS`, `FAILED`, or absent. |
-| `message` | The line's text, with the leading marker removed when one was recognised. |
-| `error` | The text again, on `ERROR` records only. Absent otherwise. |
-
-The bracketed marker at the front of a message is lifted into `event_type` and `status`, which
-is what makes the stream queryable:
+| `event_id` | `{session_id}-{NNNNN}`, a five-digit counter across the run |
+| `session_id` | The run's session id |
+| `timestamp` | Local time to the millisecond with offset |
+| `level` | `DEBUG`, `INFO`, `WARN` or `ERROR` |
+| `event_type` | See below |
+| `status` | `SUCCESS`, `SKIPPED`, `PROGRESS`, `FAILED`, or absent |
+| `message` | The text, with a recognised leading marker removed |
+| `error` | The text again, on `ERROR` records only |
 
 | Marker | `event_type` | `status` |
 |---|---|---|
@@ -120,207 +108,233 @@ is what makes the stream queryable:
 | `[SKIPPED]` | `item` | `SKIPPED` |
 | `[COMPLETION]` | `session_end` | `SUCCESS` |
 | `[OUTPUT]` | `output` | none |
+| anything else | `message`, or `error` at `ERROR` level | none, or `FAILED` at `ERROR` level |
 
-Anything else keeps its message intact and becomes `message` (or `error` at `ERROR` level, with
-status `FAILED`). Note that `[COMPLETION]` is mapped to status `SUCCESS` whatever it says, so a
-run that completed with failed packages still produces a `session_end` record marked `SUCCESS`.
-Count `error` records, not that one.
+A `[COMPLETION]` line is mapped to `SUCCESS` whatever it says, so read the outcome from
+`session.json` or `last-run.json`, not from that record. Every error in a run:
 
-Every failed package in a run:
-
-```
+```powershell
 Get-Content <session>\events.jsonl | ConvertFrom-Json | Where-Object level -eq ERROR | Select-Object timestamp, message
 ```
 
-`session.json` describes the run itself: `session_id`, `start_time`, `run_type`
-(`provisioning`), `status`, `tool_version`, an `environment` object (`hostname`, `os_version`,
-`user`, `pid`, `command_line`) and a `summary` object (`events`, `errors`, `warnings`).
+## session.json
 
-It is written once, when the run starts. The code that rewrites it with the outcome is never
-called, so on a finished run `session.json` still reads `"status": "running"`, has no
-`end_time` or `duration_seconds`, and reports `events`, `errors` and `warnings` all zero. Read
-the outcome from `events.jsonl` or from the registry, not from `session.json`.
+`session.json` describes the run: `session_id`, `start_time`, `end_time`, `duration_seconds`,
+`run_type`, `status`, `tool_version`, an `environment` object (`hostname`, `os_version`,
+`user`, `pid`, `command_line` with `--headers` redacted) and a `summary` object (`events`,
+`errors`, `warnings`).
 
-Writing the structured files is best-effort throughout: a failure to create the directory or
-append a record is swallowed and the run continues.
+It is written when the run starts, with `run_type` `provisioning` and `status` `running`,
+rewritten when the preflight chooses a mode, and rewritten with the outcome when the run ends.
 
-### Retention
+| `run_type` | Meaning |
+|---|---|
+| `provisioning` | The full bootstrap, or a failed preflight |
+| `baseline` | The preflight chose baseline |
+| `skip` | The preflight chose Skip, or a baseline was throttled |
 
-Old logs are pruned when the logger initialises, at the start of each run, in two passes.
+| `status` | Meaning |
+|---|---|
+| `running` | The run has not ended |
+| `completed` | No errors were logged |
+| `partial_failure` | The run finished with at least one error logged |
+| `failed` | The preflight failed, or the manifest would not download or parse |
+| `interrupted` | The run died without recording its end; set by the next run |
 
-First the session directories. Any day directory older than 30 days is deleted whole; then,
-across the surviving days, all but the newest 100 session directories are deleted. The cap is
-on sessions, not days, so a device that runs many times a day keeps fewer days than one that
-runs nightly.
+A run that stops before it reaches the manifest (an unrecognised argument, refused elevation)
+leaves its `session.json` at `running`.
 
-Then the flat files. Any `*.log` sitting directly in the log directory whose
-**`LastWriteTime`** is older than 30 days is deleted. Age comes from last-write rather than
-the filename deliberately, because the directory also collects logs from wrapper scripts that
-do not use the timestamped name. This pass does not recurse, so it never touches a
-`bootstrap.log` inside a session directory.
+## last-run.json
 
-Pruning is best-effort: a locked file is skipped and all exceptions are swallowed. Nothing
-reports a prune failure.
+`C:\ProgramData\ManagedBootstrap\last-run.json` holds the outcome of the most recent run that
+reached the manifest. It is written atomically when the run starts, with `status` `running`,
+`end_time` and `duration_seconds` `null` and `items` empty, and again when the run ends.
 
-### Following a run live
+```json
+{
+  "session_id": "2026-10-04-030001",
+  "run_type": "baseline",
+  "status": "partial_failure",
+  "tool_version": "2026.10.04.1200",
+  "start_time": "2026-10-04T03:00:01.120-07:00",
+  "end_time": "2026-10-04T03:04:12.480-07:00",
+  "duration_seconds": 251,
+  "errors": 1,
+  "warnings": 0,
+  "items": [
+    { "name": "Example Agent", "stage": "setupassistant", "result": "skipped" },
+    { "name": "Example Tools", "stage": "setupassistant", "result": "failed", "error": "Download stalled: no data for 60 seconds" }
+  ]
+}
+```
 
-Tail the newest log. `-Recurse` matters — without it this finds only the flat files from the
-older layout:
+`run_type` and `status` take the same values as in `session.json`. `result` is `installed`,
+`skipped` or `failed`; `error` is set only on failures and is cut to its first line, 200
+characters at most. Items left out by `"baseline": false`, skipped by architecture, or already
+in place in a baseline are `skipped`.
+
+`managedbootstrapinstall.exe --last-run` prints this record as one line; see
+[Command Line Reference](Command-Line-Reference#--last-run).
+
+## Status in the registry
+
+### Per phase
+
+Each phase writes its own key, in both the 64-bit and 32-bit registry views:
 
 ```
+HKLM\SOFTWARE\BootstrapMate\Status\Preflight
+HKLM\SOFTWARE\BootstrapMate\Status\SetupAssistant
+HKLM\SOFTWARE\BootstrapMate\Status\Userland
+```
+
+| Value | Type | Meaning |
+|---|---|---|
+| `Stage` | REG_SZ | `Starting`, `Running`, `Completed`, `Failed` or `Skipped` |
+| `StartTime` | REG_SZ | `yyyy-MM-dd HH:mm:ss` |
+| `CompletionTime` | REG_SZ | Same format, on terminal stages |
+| `ExitCode` | REG_DWORD | `0`, `1` on a failed phase; for `Preflight`, the deciding script's exit code |
+| `Phase` | REG_SZ | The phase name, lowercased |
+| `Architecture` | REG_SZ | OS architecture, uppercased |
+| `BootstrapUrl` | REG_SZ | The manifest URL for this run |
+| `LastError` | REG_SZ | Error text, or empty |
+| `RunId` | REG_SZ | A GUID for this run |
+
+Every run that loads its manifest writes a record for every phase. A phase the run did not
+execute is `Skipped` with `ExitCode` 0: `SetupAssistant` and `Userland` on a Skip run,
+`Userland` on a baseline, `Preflight` when the manifest has none, and any phase whose array is
+missing. A phase in which a package failed is `Failed` with `ExitCode` 1 and `LastError` reading
+`N package(s) failed: <names>`; the other packages in it were still attempted. The `Preflight`
+record's `ExitCode` shows which mode the run took. See
+[Preflight and Baseline](Preflight-and-Baseline#what-each-mode-records).
+
+At the start of each run, phase keys whose `CompletionTime` is more than 24 hours old are
+deleted, and the run then writes fresh ones.
+
+Status written by older builds under `HKLM\SOFTWARE\Cimian\BootstrapMate` is copied to the
+current location on startup, where the current location does not already have a value.
+
+### status.json
+
+`C:\ProgramData\ManagedBootstrap\status.json` holds the same records, keyed by phase name. In
+this file `Stage` and `Phase` are the enum numbers: `Stage` `0` Starting, `1` Running, `2`
+Completed, `3` Failed, `4` Skipped; `Phase` `0` SetupAssistant, `1` Userland, `2` Preflight.
+
+### Under `HKLM\SOFTWARE\BootstrapMate`
+
+| Value | Written by | Meaning |
+|---|---|---|
+| `Version` | MSI | The installed build, `YYYY.MM.DD.HHMM` |
+| `LastRunVersion` | MSI, and a run | The MSI writes its version at install. A run writes the CLI's version after a run with no failed package, including Skip and throttled runs |
+| `InstallPath`, `InstallDate`, `Architecture` | MSI | Install metadata |
+
+Because the MSI writes `LastRunVersion` at install, and a failed run leaves the existing value in
+place, `LastRunVersion` alone does not prove a bootstrap succeeded. Use `last-run.json` for that.
+
+`--status` prints the phase records and `LastRunVersion`; it reads only these locations and
+needs no elevation. `--clear-status` deletes the phase keys, `LastRunVersion` and `status.json`.
+
+## Detecting a good run
+
+Pick the signal for the question:
+
+| Question | Read |
+|---|---|
+| Is BootstrapMate installed, at which build? | `HKLM\SOFTWARE\BootstrapMate` → `Version` |
+| How did the last run go? | `last-run.json` `status`, or `managedbootstrapinstall.exe --last-run` |
+| Which mode did it take? | `last-run.json` `run_type`, or `Status\Preflight` → `ExitCode` |
+| Which packages failed? | `last-run.json` `items`, or `LastError` on the phase keys |
+
+A minimal remediation-style check that the last run completed:
+
+```powershell
+(Get-Content C:\ProgramData\ManagedBootstrap\last-run.json -Raw | ConvertFrom-Json).status -eq 'completed'
+```
+
+The shipped scripts in `examples/detection-scripts/` compare `LastRunVersion` under
+`HKLM\SOFTWARE\BootstrapMate` to a version hard-coded in each script. They detect that a given
+build was installed or completed a clean run; update the version in them before use.
+
+## Retention
+
+Old logs are pruned when each run starts. Day directories older than 30 days are deleted whole;
+then, across the remaining days, all but the newest 100 session directories are deleted. Flat
+`*.log` files at the logs root whose last-write time is older than 30 days are deleted too.
+Pruning is best-effort and never stops a run.
+
+## Following a run live
+
+Tail the newest log:
+
+```powershell
 Get-Content (Get-ChildItem C:\ProgramData\ManagedBootstrap\logs -Filter *.log -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName -Wait -Tail 50
 ```
 
-The GUI's Logs tab lists one entry per run, named by session id, and still lists the flat
-files left at the root by the older layout. It opens log files with `FileShare.ReadWrite`, so a
-run in progress can be read there too, and the Run tab tails the newest log while a run is
-going. The tab shows `bootstrap.log` only; `events.jsonl` and `session.json` are not surfaced
-in the GUI. Both viewers
-colourise by substring — and neither of them matches the `WARN` the file actually writes, so
-warnings render as ordinary lines in the GUI. Use the console or the raw file when you care
-about warnings.
-
-## Status surface
-
-### Registry — per phase
-
-Written to `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant` and
-`HKLM\SOFTWARE\Cimian\BootstrapMate\Status\Userland`, in both the 64-bit and 32-bit registry
-views.
-
-| Value | Type | Meaning |
-|---|---|---|
-| `Stage` | REG_SZ | `Starting`, `Running`, `Completed`, `Failed` or `Skipped`. `Skipped` means the manifest had no array for that phase. |
-| `StartTime` | REG_SZ | `yyyy-MM-dd HH:mm:ss` when the phase began. |
-| `CompletionTime` | REG_SZ | Same format; written on terminal stages only. |
-| `ExitCode` | REG_DWORD | `0`, or `1` on a failed phase. |
-| `Phase` | REG_SZ | The phase name, lowercased: `setupassistant` or `userland`. |
-| `Architecture` | REG_SZ | OS architecture, uppercased. |
-| `BootstrapUrl` | REG_SZ | The manifest URL used for this run. |
-| `LastError` | REG_SZ | Exception message, or empty. |
-| `RunId` | REG_SZ | GUID identifying this run. |
-
-A phase in which one or more packages failed is `Failed`, with `ExitCode` 1 and a `LastError`
-reading `N package(s) failed: <names>`. The other packages in that phase were still attempted;
-`Failed` means "some package in this phase did not install", not "this phase stopped".
-
-Phase status keys are cleaned up at startup: any whose `CompletionTime` is more than 24 hours
-old, and whose stage is not `Running`, is removed.
-
-### Registry — completion
-
-At the end of a clean `ProcessManifest`, one value is written to
-`HKLM\SOFTWARE\Cimian\BootstrapMate` in both views:
-
-| Value | Type | Meaning |
-|---|---|---|
-| `LastRunVersion` | REG_SZ | The BootstrapMate build version that completed the run. |
-
-A run with any failed package does not write it. Individual package failures are still caught
-so the run can continue, but they are now collected and carried out: the phase is marked
-`Failed`, the log records `BootstrapMate completed with N failed package(s)`, and the registry
-stamp is skipped so that a detection rule reading `LastRunVersion` keeps returning "not done"
-and the deployment retries. `LastRunVersion` is therefore a usable signal that every package
-in the manifest installed, as far as BootstrapMate can tell one installed. It cannot tell in
-every case; see [Troubleshooting and Gotchas](Troubleshooting-and-Gotchas).
-
-### Status file
-
-`C:\ProgramData\ManagedBootstrap\status.json` — an indented JSON dictionary keyed by phase
-name, rewritten on every status change. It carries the same fields as the registry values.
-
-### The registry-path split
-
-Status is written under `SOFTWARE\Cimian\BootstrapMate`. It is read from
-`SOFTWARE\BootstrapMate`. Those are different keys, and the mismatch has direct consequences:
-
-* `--status` reads its "Completion Status" from `HKLM\SOFTWARE\BootstrapMate\LastRunVersion`,
-  which is written by the **MSI at install time**, not by a run. It will report a version on
-  a device where BootstrapMate has never completed a run. The "Registry Paths" and "Status
-  File" hints `--status` prints are pointing at the same wrong locations.
-* `--clear-status` deletes `SOFTWARE\BootstrapMate\Status\{phase}`, a key nothing writes, and
-  the file `C:\ProgramData\BootstrapMate\status.json`, which is not where the status file
-  lives. The real status under `SOFTWARE\Cimian\BootstrapMate\Status` and the real
-  `C:\ProgramData\ManagedBootstrap\status.json` are untouched. It is effectively a no-op.
-* The shipped Intune detection scripts read the MSI-written key, so they detect the MSI
-  install rather than a successful bootstrap. See [Deployment](Deployment).
-
-Query the real values directly:
-
-```
-Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant'
-Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate\Status\Userland'
-Get-ItemProperty 'HKLM:\SOFTWARE\Cimian\BootstrapMate' -Name LastRunVersion
-```
+The [Managed Bootstrap Install App](Managed-Bootstrap-Install-App) tails the same file from its
+Run tab and lists past runs on its Logs tab.
 
 ## Run summary reporting
 
-If `ReportingUrl` is set, BootstrapMate POSTs a JSON run summary at the end of the run, from
-both the success and the failure path. An empty `ReportingUrl` disables it entirely. The POST
-uses a 15-second timeout, sends `User-Agent: BootstrapMate/{version}`, and attaches
-`ReportingHeader` as the `Authorization` header if one is configured. A failing POST never
-fails the run — it logs `Reporting POST failed: {msg}` and moves on.
+If `ReportingUrl` is set, BootstrapMate POSTs a JSON run summary at the end of every run that
+reached the manifest: completed, failed, skipped or throttled. An empty `ReportingUrl` turns it
+off. The POST times out after 15 seconds, sends `User-Agent: BootstrapMate/{version}`, and
+attaches `ReportingHeader` as the `Authorization` header when one is set. A failed POST logs
+`Reporting POST failed: {msg}` and never fails the run.
 
-Payload fields: `tool`, `platform`, `schemaVersion`, `version`, `runId`, `success`,
-`startTime`, `endTime`, `durationSeconds`, `architecture`, `hostname`, `serialNumber`,
-`manifestUrl`, and `phases` — an object keyed `SetupAssistant` and `Userland`, each carrying
-`stage`, `exitCode`, `startTime`, `completionTime` and `lastError`.
+The payload is vendor-neutral, so any service that accepts a JSON POST can consume it, and the
+macOS build emits the same schema:
 
-`serialNumber` comes from `HKLM\HARDWARE\DESCRIPTION\System\BIOS` → `SystemSerialNumber`, and
-is an empty string when that value is unreadable. `success` is `false` when the run threw and
-also when any package in it failed, so a summary with `success: true` is a run in which every
-package installed.
-
-Configure both values through [Preferences](Preferences).
+| Field | Meaning |
+|---|---|
+| `tool` | `BootstrapMate` |
+| `platform` | `Windows` |
+| `schemaVersion` | `1` |
+| `version` | The CLI build |
+| `runId` | The GUID also written as `RunId` |
+| `success` | `false` when the run failed or any package failed |
+| `startTime`, `endTime` | UTC, ISO 8601 |
+| `durationSeconds` | Whole seconds |
+| `architecture` | `X64`, `ARM64` or `X86` |
+| `hostname` | The machine name |
+| `serialNumber` | `HKLM\HARDWARE\DESCRIPTION\System\BIOS` → `SystemSerialNumber`, or empty |
+| `manifestUrl` | The manifest URL used |
+| `phases` | `SetupAssistant` and `Userland`, each with `stage`, `exitCode`, `startTime`, `completionTime`, `lastError` |
 
 ## What a healthy run looks like
 
-In `bootstrap.log`, in order:
+In `bootstrap.log`:
 
 ```
 […] INFO  === BootstrapMate Session Started ===
 […] INFO  Version: <yyyy.MM.dd.HHmm>
 […] INFO  Settings loaded from: Management
-[…] INFO  Downloading manifest from: https://example.com/bootstrap/manifest.json
+[…] INFO  Downloading manifest from: https://example.com/bootstrap/bootstrapmate.json
 […] INFO  [SECTION] Processing Setup Assistant packages
 […] INFO  [PROGRESS] Processing: <package>
-[…] INFO  [SUB-PROGRESS] Downloading from: https://example.com/pkgs/<file>
+[…] INFO  [SUB-PROGRESS] Downloading from: https://example.com/bootstrap/packages/<file>
 […] INFO  [SUB-PROGRESS] Downloaded: 12.4 MB
 […] INFO  [SUCCESS] <package> installed successfully
 […] INFO  [SECTION] Processing Userland packages
-[…] INFO  [COMPLETION] BootstrapMate completed successfully! (Completed: …, Total Duration: 214.7s)
+[…] INFO  [COMPLETION] BootstrapMate completed successfully! (…)
+[…] INFO  === BootstrapMate Session Ended === (Duration: 214.7s)
 ```
 
-A run that had failures instead ends with an `ERROR` line naming them, followed by a
-`[COMPLETION]` line that counts them rather than declaring success:
+A run with failures logs an `ERROR` line naming them and a `[COMPLETION]` line that counts them,
+and exits `2`:
 
 ```
 […] ERROR userland: 2 of 5 package(s) failed: Example App, Other App
 […] ERROR BootstrapMate completed with 2 failed package(s): Example App, Other App
-[…] INFO  [COMPLETION] BootstrapMate completed with 2 failed package(s) (Completed: …, Total Duration: 88.2s)
+[…] INFO  [COMPLETION] BootstrapMate completed with 2 failed package(s) (…)
 ```
 
-And on the device, after a healthy run:
-
-* No `Failed to install package ` lines anywhere in that log, and no `ERROR` records in
-  `events.jsonl`.
-* `C:\ProgramData\ManagedBootstrap\cache` is empty. A cached file is deleted on a successful
-  install and kept for inspection on a failure, so any file in there is a failed install.
-* `Stage` is `Completed` (or `Skipped` for a phase your manifest omits) under both
-  `HKLM\SOFTWARE\Cimian\BootstrapMate\Status\SetupAssistant` and `...\Status\Userland`.
-* `LastRunVersion` is present under `HKLM\SOFTWARE\Cimian\BootstrapMate`.
-
-The session-ended terminator you might expect is not written; `[COMPLETION]` is the last line
-of a run either way, and `session.json` is left saying `running`.
-
-What none of this changes is the process exit code, which is `0` on a run with failed packages
-just as on a clean one. Exit code 1 is reserved for a run that threw. Detect on
-`LastRunVersion` or the phase status, never on the exit code.
+On the device after a healthy run, `last-run.json` reads `completed`, the cache directory is
+empty, and the phase keys read `Completed` or `Skipped`.
 
 ## See also
 
 * [Troubleshooting and Gotchas](Troubleshooting-and-Gotchas)
+* [Preflight and Baseline](Preflight-and-Baseline)
 * [Deployment](Deployment)
 * [Preferences](Preferences)
 * [Command Line Reference](Command-Line-Reference)
-* [Handoff to Cimian](Handoff-to-Cimian)
