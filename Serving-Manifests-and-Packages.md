@@ -114,32 +114,32 @@ the provisioning VLAN, not an admin workstation.
 Confirm the manifest is served with a `200` and note the content type and any redirect:
 
 ```
-curl -sSI https://example.com/bootstrap/bootstrapmate.json
+curl.exe -sSI https://example.com/bootstrap/bootstrapmate.json
 ```
 
 Confirm the body is the document you expect and not a portal or an error page:
 
 ```
-curl -sS https://example.com/bootstrap/bootstrapmate.json
+curl.exe -sS https://example.com/bootstrap/bootstrapmate.json
 ```
 
-Confirm the manifest parses as the format its extension implies:
+Confirm a JSON manifest parses, in PowerShell:
 
-```
-curl -sS https://example.com/bootstrap/bootstrapmate.json | ConvertFrom-Json
+```powershell
+Invoke-RestMethod -Uri https://example.com/bootstrap/bootstrapmate.json
 ```
 
 Confirm each package URL answers, and that its size is what you expect:
 
 ```
-curl -sSI https://example.com/bootstrap/packages/Example-1.0.msi
+curl.exe -sSI https://example.com/bootstrap/packages/Example-1.0.msi
 ```
 
 If your host is authenticated, confirm it accepts the exact header value you configured, and
 confirm the packages are reachable the way BootstrapMate will actually reach them:
 
 ```
-curl -sSI -H "Authorization: Bearer <token>" https://example.com/bootstrap/bootstrapmate.json
+curl.exe -sSI -H "Authorization: Bearer <token>" https://example.com/bootstrap/bootstrapmate.json
 ```
 
 Then walk the checklist:

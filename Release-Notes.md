@@ -62,7 +62,8 @@ Settings come only from `HKLM`: the CLI reads no per-user settings key and has n
 
 Baseline runs are throttled by `baseline.json` and the `BaselineMinIntervalHours` setting
 (default 144). A run that finds the previous one still `running` records it as `interrupted`.
-The MSI ProductVersion is `YY.M.DDHH.MM`, so two builds on the same day upgrade each other. See
+The MSI ProductVersion is `YY.M.DDHH.MM`, so two builds made in different hours of the same
+day upgrade each other. See
 [Preflight and Baseline](Preflight-and-Baseline#the-baseline-throttle).
 
 ## v2026.10.05.0926

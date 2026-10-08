@@ -45,6 +45,14 @@ names as this one, so you can move between the two. The implementations share th
 manifest vocabulary and the `last-run.json`, `baseline.json` and run-summary schemas; they do not
 share code, and they differ in real ways, including item types, verification and handoff target.
 
+## Related projects
+
+- **ReportMate for Windows**, https://github.com/reportmate/reportmate-client-win/wiki: its
+  management module surveys `C:\ProgramData\ManagedBootstrap\logs` as the `bootstrap` tool, so
+  BootstrapMate's session logs appear in ReportMate's device view.
+- **Run summary reporting**: any service that accepts a JSON POST can receive the summary
+  BootstrapMate sends to `ReportingUrl`. See [Logging and Reporting](Logging-and-Reporting#run-summary-reporting).
+
 ## Getting help
 
 Open an issue on this repository:

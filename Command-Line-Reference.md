@@ -209,8 +209,9 @@ command line. Put `--save-settings` first: the tool reads switches left to right
 
 It writes **every** setting, not only the ones given: anything not on the command line is
 written at its default, so an existing `ReportingUrl`, `ExpectedPublisher` or
-`BaselineMinIntervalHours` in that key is reset. Settings that policy manages are skipped. A
-header is never written by this switch.
+`BaselineMinIntervalHours` in that key is reset. Settings that policy manages are skipped. It
+never writes `AuthorizationHeader`, but it deletes a stored `ReportingHeader` from
+`HKLM\SOFTWARE\BootstrapMate\Secrets` unless policy manages that setting.
 
 ```
 managedbootstrapinstall.exe --save-settings --url https://example.com/bootstrap/bootstrapmate.json --dialog-title "Preparing your device"

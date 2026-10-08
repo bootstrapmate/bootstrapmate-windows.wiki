@@ -117,8 +117,8 @@ under `WOW6432Node`, which is never read. A `ManifestUrl` written by hand to the
 is reset to the build's default on every MSI install or upgrade; set it by policy.
 
 **`--save-settings` reset settings I had not mentioned.**
-It writes every setting, at its default where the command line does not give one. Policy-managed
-values are skipped. Use the GUI or a direct registry write to change one value. See
+It writes every setting, at its default where the command line does not give one, and deletes a
+stored `ReportingHeader` from the `Secrets` key. Policy-managed values are skipped. Use the GUI or a direct registry write to change one value. See
 [Command Line Reference](Command-Line-Reference#--save-settings).
 
 **A signature check failed.**
@@ -179,10 +179,6 @@ earlier are deleted before the run writes fresh ones.
 `ChocolateyInstall`, and removes Chocolatey's own directory from the machine `PATH`, preserving
 the value's registry type. `Broken Chocolatey detected` precedes it in the log. It also needs
 internet access to `community.chocolatey.org` to reinstall.
-
-**For `exe`, Chocolatey and sbin-installer items, an installer that cannot be started is not an error.** If
-the process cannot be started at all, no exit code is checked and the item is recorded as
-installed. Confirm a critical install landed rather than trusting the success line.
 
 **A hung installer hangs the run.** BootstrapMate waits for each installer or script to exit with
 no time limit.

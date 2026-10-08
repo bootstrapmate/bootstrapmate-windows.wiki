@@ -165,8 +165,8 @@ A SYSTEM run acts on what it finds in `C:\ProgramData\ManagedBootstrap`: cached 
 force file, its own records. `ProgramData` lets any user create files below it, so the folder
 gets its own ACL from the MSI: owner SYSTEM, SYSTEM and Administrators full control, Users read,
 not inherited. Before every elevated run BootstrapMate resets that ACL, deletes any link in place
-of the folder, and removes every link and every entry a non-administrator owns below it. Logs
-written by an elevated administrator are kept and re-owned instead. Each removal is logged as a
+of the folder, and removes every link and every entry a non-administrator owns below it. Under
+`logs\`, entries that are not links are kept and re-owned instead, since logs are only read. Each removal is logged as a
 warning starting `Data directory:`.
 
 ## See also

@@ -82,10 +82,12 @@ dotnet publish BootstrapMate.csproj --configuration Release --runtime win-x64 --
 
 ## Building the MSI
 
-`build.ps1` builds the WiX project once per architecture, passing the build stamp:
+`build.ps1` builds the WiX project once per architecture, passing the build stamp and the
+absolute paths of the published CLI and app. `BinDir` and `AppDir` default to
+`publish\executables\<arch>` and `publish\app\<arch>`, so after a publish the MSI builds with:
 
 ```powershell
-dotnet build installer\BootstrapMate.Installer.wixproj --configuration Release -p:Platform=x64 -p:FullVersion=2026.10.05.1229 -p:BinDir=<publish\executables\x64> -p:AppDir=<publish\app\x64>
+dotnet build installer\BootstrapMate.Installer.wixproj --configuration Release -p:Platform=x64 -p:FullVersion=2026.10.05.1229
 ```
 
 The `.wixproj` fails with a readable message if `managedbootstrapinstall.exe` is missing from
@@ -151,12 +153,13 @@ Signing runs automatically; the only way to turn it off is `-AllowUnsigned`.
 
 1. `-Thumbprint`, or the `CERT_THUMBPRINT` environment variable, in `CurrentUser\My` then
    `LocalMachine\My`.
-2. A certificate whose Common Name matches `BOOTSTRAPMATE_CERT_CN`.
+2. A certificate whose subject contains `BOOTSTRAPMATE_CERT_CN`, preferring one with the Code Signing
+   EKU.
 3. A certificate whose subject contains `BOOTSTRAPMATE_CERT_SUBJECT`.
 4. A `LocalMachine` certificate with the Code Signing EKU whose subject does not contain `Test`.
 5. A certificate with no EKU whose subject contains one of a small set of keywords.
 6. Any certificate with the Code Signing EKU whose subject does not contain `Test`.
-7. As a last resort, any certificate at all.
+7. As a last resort, any certificate with the Code Signing EKU, test certificates included.
 
 `BOOTSTRAPMATE_CERT_CN` and `BOOTSTRAPMATE_CERT_SUBJECT` fall back to `ENTERPRISE_CERT_CN` /
 `CIMIAN_CERT_CN` and `ENTERPRISE_CERT_SUBJECT` / `CIMIAN_CERT_SUBJECT`. They come from a `.env`

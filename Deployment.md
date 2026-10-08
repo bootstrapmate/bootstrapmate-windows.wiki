@@ -61,10 +61,10 @@ On uninstall, `UnregisterSelfHealTask` deletes the task before files are removed
 
 ## The self-heal scheduled task
 
-The MSI registers one task:
+The MSI registers one task, equivalent to this command for the default install directory:
 
 ```
-schtasks /Create /TN "BootstrapMate Self-Heal" /TR "\"[INSTALLDIR]managedbootstrapinstall.exe\" --silent --no-dialog" /SC DAILY /ST 03:00 /RU SYSTEM /RL HIGHEST /F
+schtasks /Create /TN "BootstrapMate Self-Heal" /TR "\"C:\Program Files\BootstrapMate\managedbootstrapinstall.exe\" --silent --no-dialog" /SC DAILY /ST 03:00 /RU SYSTEM /RL HIGHEST /F
 ```
 
 So: daily at 03:00 local time, as SYSTEM, at the highest run level, with no console output and
@@ -84,7 +84,7 @@ schtasks /Query /TN "BootstrapMate Self-Heal" /V /FO LIST
 
 ## Delivering it as an Intune Win32 app
 
-`build.ps1` produces `BootstrapMate-<arch>-<version>.intunewin` beside each MSI. Create one
+`build.ps1` produces `publish\intunewin\BootstrapMate-<arch>-<version>.intunewin` from each MSI. Create one
 Win32 app per architecture, with an architecture requirement rule so the x64 package never lands
 on an ARM64 device or the reverse.
 

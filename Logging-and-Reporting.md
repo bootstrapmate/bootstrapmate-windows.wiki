@@ -22,8 +22,8 @@ Everything lives under `C:\ProgramData\ManagedBootstrap`:
 The folder has its own ACL, set by the MSI and reset before every elevated run: owner SYSTEM,
 SYSTEM and Administrators full control, Users read, not inherited from `ProgramData`. Before
 each run BootstrapMate also removes links and anything a non-administrator created there, since
-a SYSTEM run acts on what it finds. Files under `logs\` written by an elevated administrator
-are kept and taken back for SYSTEM instead. Each removal is logged as a warning starting `Data
+a SYSTEM run acts on what it finds. Entries under `logs\` that are not links are kept
+and taken back for SYSTEM instead, whoever created them, because logs are only read. Each removal is logged as a warning starting `Data
 directory:`.
 
 ## The session directory
