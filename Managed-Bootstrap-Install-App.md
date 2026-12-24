@@ -36,17 +36,19 @@ The first tab, and the one the app opens on. It shows the settings from
 Reporting, signature verification and the baseline interval are not on this tab; set them
 through policy or the registry. See [Preferences](Preferences).
 
-### Read-only until unlocked
+### Saving changes
 
-Settings live in `HKLM`, so only an elevated process can change them. Opened normally, the tab
-is read-only and says `Settings are read-only. Unlock to change them (requires administrator).`
-**Unlock** relaunches the app through UAC with `--prefs`, which opens it on this tab, and closes
-the unelevated window. Cancelling the UAC prompt leaves the tab read-only.
+Every setting policy does not manage is editable. Edits stay pending until you press **Save** (or
+**Discard**). Settings live in `HKLM`, so if the app is not elevated, Save asks for administrator
+approval through UAC; declining the prompt leaves the edits pending. Save writes only the settings
+this tab shows, so values it does not show keep whatever the key already holds. Settings shown in
+gray have been configured by a policy.
 
-Elevated, the tab says `Running as administrator. Changes save to this device's machine
-settings.` Each change saves half a second after the last edit, writing only the settings this
-tab shows, so values it does not show keep whatever the key already holds. A setting that policy
-manages shows **Managed by Policy** and cannot be edited.
+### Services
+
+The **Services** card is read-only. It shows the scheduled task the installer registers,
+**Daily self-heal** (`BootstrapMate Self-Heal`), with its current state; expand the entry for
+details.
 
 ### The Authorization header
 

@@ -23,7 +23,7 @@ removed. The policy key is shared between the two views and is never removed.
 
 `ManagementDetector` resolves policy value names through an alias table, so some keys accept
 more than one spelling. The aliases are listed per setting below. A value present under the
-policy key also makes the GUI show that control as **Managed by Policy** and refuse to edit
+policy key also makes the GUI show that control in gray and refuse to edit
 it, and `--save-settings` skip it.
 
 ## Registry locations
@@ -75,6 +75,7 @@ redacts `--headers` from every command line it logs.
 | `DialogTitle` | String | `Setting Up Your Device` | Progress dialog title |
 | `DialogMessage` | String | `Please wait while we install required software...` | Progress dialog message |
 | `DialogIcon` | String | none | Progress dialog icon |
+| `DialogAuthKeyPath` | String | `C:\ProgramData\ManagedNotifications\authkey` | File holding the csharpDialog authorisation key |
 | `BlurScreen` | Boolean | `0` | Progress dialog full screen |
 | `CustomInstallPath` | String | `C:\Program Files\BootstrapMate` | Read, but no code path uses it |
 | `NetworkTimeout` | Integer | `120` | Manifest timeout and download stall timeout, seconds |
@@ -169,8 +170,7 @@ preflight chose Skip or Baseline shows nothing. See [Preflight and Baseline](Pre
 * **Default**: `0`
 
 `1` turns the dialog off, as `--no-dialog` does. It is applied when the run takes its URL from
-configuration rather than `--url`. It is read from policy and settings but is not in the ADMX;
-use `EnableDialog` from a policy editor.
+configuration rather than `--url`. It is read from policy and settings and is in the ADMX.
 
 ### `DialogTitle`
 
@@ -194,6 +194,17 @@ command-line form.
 * **Default**: none
 
 Path to an `.ico` or `.png` passed to the dialog as `--icon`. Applied on every run.
+
+### `DialogAuthKeyPath`
+
+* **Type**: String
+* **Default**: `C:\ProgramData\ManagedNotifications\authkey`
+
+The file holding the plain authorisation key for a csharpDialog that requires one. A
+`DIALOG_AUTH_KEY` environment variable set for the run is used in preference to the file. The key
+is passed to the dialog in its environment, never on the command line or in the log. A missing or
+unreadable file is not an error; a dialog that requires a key then exits `30` and the run continues
+without it.
 
 ### `BlurScreen`
 
@@ -296,10 +307,10 @@ BootstrapMate never restarts the machine.
 
 ## The ADMX and ADML templates
 
-`resources/BootstrapMate.admx` and `resources/en-US/BootstrapMate.adml` define 18 policies
+`resources/BootstrapMate.admx` and `resources/en-US/BootstrapMate.adml` define 20 policies
 for Group Policy and Intune ADMX ingestion: `ManifestUrl`, `AuthorizationHeader`,
-`SilentMode`, `VerboseMode`, `DryRun`, `EnableDialog`, `DialogTitle`, `DialogMessage`,
-`DialogIcon`, `BlurScreen`, `CustomInstallPath`, `NetworkTimeout`,
+`SilentMode`, `VerboseMode`, `DryRun`, `EnableDialog`, `NoDialog`, `DialogTitle`,
+`DialogMessage`, `DialogIcon`, `DialogAuthKeyPath`, `BlurScreen`, `CustomInstallPath`, `NetworkTimeout`,
 `BaselineMinIntervalHours`, `ReportingUrl`, `ReportingHeader`, `VerifyPackageSignatures`,
 `ExpectedPublisher` and `AllowUnsigned`. Every policy is `class="Machine"` and targets
 `SOFTWARE\Policies\BootstrapMate`. Boolean policies write `1` when enabled and `0` when

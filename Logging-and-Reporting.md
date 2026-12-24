@@ -296,7 +296,7 @@ macOS build emits the same schema:
 | `durationSeconds` | Whole seconds |
 | `architecture` | `X64`, `ARM64` or `X86` |
 | `hostname` | The machine name |
-| `serialNumber` | `HKLM\HARDWARE\DESCRIPTION\System\BIOS` → `SystemSerialNumber`, or empty |
+| `serialNumber` | WMI `Win32_BIOS` serial number, else the `Win32_BaseBoard` serial number, else empty. Placeholder values such as `Default String` are ignored |
 | `manifestUrl` | The manifest URL used |
 | `phases` | `SetupAssistant` and `Userland`, each with `stage`, `exitCode`, `startTime`, `completionTime`, `lastError` |
 

@@ -38,7 +38,7 @@ Both work. The parser decides which by two tests, in order:
 
 If either test says YAML, the content is converted to JSON and parsed from there, and the log
 records `Detected YAML manifest format — converting to JSON` at Debug level. A YAML manifest
-uses the same shape and key spellings.
+uses the same shape and key spellings. In a YAML manifest the `true`/`false` values of `baseline`, `allowUnsigned` and `ignoreChecksums` are currently not honoured, so use a JSON manifest when you rely on them.
 
 Serving a JSON manifest from a URL that ends `.yaml` fails to parse. Serving YAML from a URL
 with no extension works, because of the content test.

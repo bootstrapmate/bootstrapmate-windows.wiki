@@ -20,7 +20,7 @@ second run waits for the first. Its switches and exit codes are in
 ## The app: `Managed Bootstrap Install.exe`
 
 An optional WinUI 3 desktop app installed beside the CLI, with three tabs: **Prefs**, which shows
-the machine settings and edits them after **Unlock** relaunches it as administrator; **Run**,
+the machine settings and edits them and asks for administrator approval on Save; **Run**,
 which starts the CLI elevated and streams the run's session log; and **Logs**, which browses past
 runs. It shells out to the CLI rather than installing anything itself, and an unattended run does
 not involve it. See [Managed Bootstrap Install App](Managed-Bootstrap-Install-App).

@@ -135,7 +135,11 @@ The dialog opens only on a run that provisions; Skip and Baseline runs never sho
 needs `C:\Program Files\csharpDialog\dialog.exe`. Without it the log carries `csharpdialog not
 found at {path} - running in headless mode` at Debug level and every dialog call does nothing.
 `EnableDialog = 0`, `NoDialog = 1` and `--no-dialog` all turn it off, and the scheduled task
-passes `--no-dialog`.
+passes `--no-dialog`. A csharpDialog that requires an authorisation key exits `30` when it gets none
+or the wrong one; the run continues without a dialog and logs `csharpdialog requires an authorisation
+key and none was found` or `csharpdialog rejected the authorisation key`. Supply the key through the
+`DIALOG_AUTH_KEY` environment variable or the file named by
+[`DialogAuthKeyPath`](Preferences#dialogauthkeypath).
 
 **A `.pkg` or `.nupkg` install failed with no useful detail.**
 sbin-installer's output is logged at Debug. Read the log file directly rather than a filtered
@@ -147,8 +151,8 @@ and when the log describes a reordered phase. Give every item a `name`; `display
 read.
 
 **The GUI's Prefs tab will not let me edit anything.**
-It is read-only until **Unlock** relaunches it as administrator, and a setting managed by policy
-stays locked even then. See [Managed Bootstrap Install App](Managed-Bootstrap-Install-App).
+Only a setting managed by policy is locked (shown in gray). Other edits are kept by **Save**, which
+asks for administrator approval. See [Managed Bootstrap Install App](Managed-Bootstrap-Install-App).
 
 ## Gotchas
 

@@ -119,7 +119,7 @@ always contains every level, including Debug. See [Logging and Reporting](Loggin
 ## Is there a GUI?
 
 Yes, **Managed Bootstrap Install**, from the Start Menu. It shows and edits the machine settings
-after an administrator unlocks it, runs the CLI with live output, and browses past runs. See
+asking for administrator approval on Save, runs the CLI with live output, and browses past runs. See
 [Managed Bootstrap Install App](Managed-Bootstrap-Install-App).
 
 ## See also
