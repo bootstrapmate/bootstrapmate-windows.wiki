@@ -182,7 +182,7 @@ outright and `nupkg` falls back to Chocolatey, which installs Chocolatey from th
 is not already present.
 
 The same manifest in YAML, if you would rather maintain it that way, is the same keys and the
-same values; serve it from a URL ending `.yaml` or `.yml`. In a YAML manifest the `true`/`false` values of `baseline`, `allowUnsigned` and `ignoreChecksums` are currently not honoured, so use a JSON manifest when you rely on them.
+same values; serve it from a URL ending `.yaml` or `.yml`. In a YAML manifest, write the `true`/`false` values of `baseline`, `allowUnsigned` and `ignoreChecksums` unquoted; releases up to v2026.10.28.1730 ignore them in YAML.
 
 ## Preflight with baseline
 

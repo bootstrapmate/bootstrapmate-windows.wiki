@@ -149,10 +149,8 @@ Signing runs automatically; the only way to turn it off is `-AllowUnsigned`.
 
 ### Certificate discovery
 
-`build.ps1` looks for a certificate in this order and stops at the first hit. `CERT_THUMBPRINT` on its
-own is currently not read, and a `-Thumbprint` that is not found does not stop the build, which can
-then sign with a different certificate or produce an unsigned one, so check the certificate the build
-log reports.
+`build.ps1` looks for a certificate in this order and stops at the first hit. A thumbprint given by
+`-Thumbprint` or `CERT_THUMBPRINT` that is in neither store fails the build.
 
 1. `-Thumbprint`, or the `CERT_THUMBPRINT` environment variable, in `CurrentUser\My` then
    `LocalMachine\My`.
